@@ -9,7 +9,7 @@ import fcntl
 import shutil
 import psutil
 import random
-import atexit
+import tempfile
 import signal
 import argparse
 import subprocess
@@ -80,9 +80,13 @@ def is_valid_gzip(path):
 def remove_file_safely(path, debug_file, debug_lock):
     if os.path.exists(path):
         try:
-            os.remove(path)
-        except Exception as e:
-            log_debug_message(f"[ERROR] remove_file_safely({path}): {e}", debug_file, debug_lock)
+            directory = tempfile.mkdtemp(prefix=".biowzrd-preserved-", dir=Path(path).parent)
+            target = Path(directory) / Path(path).name
+            os.rename(path, target)
+            log_debug_message(f"Preserved original at {target}", debug_file, debug_lock)
+        except OSError as e:
+            log_debug_message(f"Cannot preserve {path}: {e}", debug_file, debug_lock)
+            raise
 
 def get_read_lengths(fastq_gz):
     lengths = set()
@@ -149,9 +153,15 @@ def run_command(cmd_list, err_msg, debug_file, debug_lock):
 # FASTQ Steps
 ##########################
 
+def accession_files(directory, accession, suffix):
+    """A prefix match for SRR1 must never capture SRR10."""
+    pattern = re.compile(re.escape(accession) + r"(?:_\d+)?" + re.escape(suffix))
+    return [path for path in glob.glob(os.path.join(glob.escape(str(directory)), glob.escape(accession) + "*" + suffix))
+            if pattern.fullmatch(os.path.basename(path))]
+
+
 def compress_fastqs(accession, fastq_dir, debug_file, debug_lock):
-    pattern = os.path.join(fastq_dir, f"{accession}*.fastq")
-    fastq_files = glob.glob(pattern)
+    fastq_files = accession_files(fastq_dir, accession, ".fastq")
     compressor = shutil.which("pigz") or shutil.which("gzip")
     if not compressor:
         raise RuntimeError("No pigz or gzip found")
@@ -167,10 +177,10 @@ def compress_fastqs(accession, fastq_dir, debug_file, debug_lock):
 
 
 def cleanup_invalid_fastqs(accession, fastq_dir, debug_file, debug_lock):
-    gz_files = glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq.gz"))
+    gz_files = accession_files(fastq_dir, accession, ".fastq.gz")
     for gz in gz_files:
         if not is_valid_fastq(gz)[0] or not is_valid_gzip(gz):
-            log_debug_message(f"[WARN] Removing invalid FASTQ: {gz}", debug_file, debug_lock)
+            log_debug_message(f"[WARN] Isolating invalid FASTQ: {gz}", debug_file, debug_lock)
             remove_file_safely(gz, debug_file, debug_lock)
 
 def classify_fastq_by_read_type(accession, fastq_dir, debug_file, debug_lock):
@@ -180,7 +190,7 @@ def classify_fastq_by_read_type(accession, fastq_dir, debug_file, debug_lock):
                           debug_file, debug_lock)
         bio_dir = os.path.join(fastq_dir, "fastq_biologicaldata")
         os.makedirs(bio_dir, exist_ok=True)
-        for gz in glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq.gz")):
+        for gz in accession_files(fastq_dir, accession, ".fastq.gz"):
             dest_path = os.path.join(bio_dir, os.path.basename(gz))
             shutil.move(gz, dest_path)
             log_debug_message(f"[classify] Moved {gz} -> {dest_path} (default biological)", debug_file, debug_lock)
@@ -194,7 +204,7 @@ def classify_fastq_by_read_type(accession, fastq_dir, debug_file, debug_lock):
             log_debug_message(f"[classify] No READ_TYPE info for {accession}; defaulting to biological.", debug_file, debug_lock)
             bio_dir = os.path.join(fastq_dir, "fastq_biologicaldata")
             os.makedirs(bio_dir, exist_ok=True)
-            for gz in glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq.gz")):
+            for gz in accession_files(fastq_dir, accession, ".fastq.gz"):
                 dest_path = os.path.join(bio_dir, os.path.basename(gz))
                 shutil.move(gz, dest_path)
                 log_debug_message(f"[classify] Moved {gz} -> {dest_path} (default biological)", debug_file, debug_lock)
@@ -235,7 +245,7 @@ def classify_fastq_by_read_type(accession, fastq_dir, debug_file, debug_lock):
         log_debug_message(f"[classify] vdb-dump failed for {accession}:\n{e.stderr}; defaulting to biological.", debug_file, debug_lock)
         bio_dir = os.path.join(fastq_dir, "fastq_biologicaldata")
         os.makedirs(bio_dir, exist_ok=True)
-        for gz in glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq.gz")):
+        for gz in accession_files(fastq_dir, accession, ".fastq.gz"):
             dest_path = os.path.join(bio_dir, os.path.basename(gz))
             shutil.move(gz, dest_path)
             log_debug_message(f"[classify] Moved {gz} -> {dest_path} (default biological)", debug_file, debug_lock)
@@ -243,7 +253,7 @@ def classify_fastq_by_read_type(accession, fastq_dir, debug_file, debug_lock):
         log_debug_message(f"[classify] Error for {accession}: {e}; defaulting to biological.", debug_file, debug_lock)
         bio_dir = os.path.join(fastq_dir, "fastq_biologicaldata")
         os.makedirs(bio_dir, exist_ok=True)
-        for gz in glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq.gz")):
+        for gz in accession_files(fastq_dir, accession, ".fastq.gz"):
             dest_path = os.path.join(bio_dir, os.path.basename(gz))
             shutil.move(gz, dest_path)
             log_debug_message(f"[classify] Moved {gz} -> {dest_path} (default biological)", debug_file, debug_lock)
@@ -292,8 +302,8 @@ def fetch_sra_metadata(accession, metadata_dir, combined_meta, debug_file, debug
 def sra_download_route(accession, workdir, debug_file, debug_lock, combined_meta, n_threads_per_worker, tmp_dir=None):
     fastq_dir = os.path.join(workdir, "fastq_data")
     metadata_dir = os.path.join(workdir, "metadata")
-    tmp_fastq_dir = os.path.join(tmp_dir or fastq_dir, f"tmp/fastq_{accession}_{os.getpid()}")
-    os.makedirs(tmp_fastq_dir, exist_ok=True)
+    os.makedirs(tmp_dir or fastq_dir, exist_ok=True)
+    tmp_fastq_dir = tempfile.mkdtemp(dir=tmp_dir or fastq_dir, prefix="biowzrd-")
 
     mem_bytes = psutil.virtual_memory().available // n_threads_per_worker
     mem_gb = max(1, int(mem_bytes / (1024**3)))
@@ -301,8 +311,8 @@ def sra_download_route(accession, workdir, debug_file, debug_lock, combined_meta
 
     sra_file = os.path.join(tmp_fastq_dir, f"{accession}.sra")
 
-    for pattern in [f"{accession}*.fastq", f"{accession}*.fastq.gz"]:
-        for f in glob.glob(os.path.join(fastq_dir, pattern)):
+    for suffix in (".fastq", ".fastq.gz"):
+        for f in accession_files(fastq_dir, accession, suffix):
             remove_file_safely(f, debug_file, debug_lock)
 
     try:
@@ -318,7 +328,7 @@ def sra_download_route(accession, workdir, debug_file, debug_lock, combined_meta
         return False
 
     if not os.path.isfile(sra_file) or os.path.getsize(sra_file) < 1024:
-        log_debug_message(f"[sra_download_route] Invalid or tiny .sra file for {accession}: {os.path.getsize(sra_file)} bytes", 
+        log_debug_message(f"[sra_download_route] Missing or tiny .sra file for {accession}",
                           debug_file, debug_lock)
         shutil.rmtree(tmp_fastq_dir, ignore_errors=True)
         return False
@@ -339,7 +349,7 @@ def sra_download_route(accession, workdir, debug_file, debug_lock, combined_meta
 
     fetch_sra_metadata(accession, metadata_dir, combined_meta, debug_file, debug_lock)
 
-    fastqs = glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq"))
+    fastqs = accession_files(fastq_dir, accession, ".fastq")
     if not fastqs:
         log_debug_message(f"[sra_download_route] No FASTQs for {accession}", debug_file, debug_lock)
         shutil.rmtree(tmp_fastq_dir, ignore_errors=True)
@@ -369,8 +379,8 @@ def sra_download_route(accession, workdir, debug_file, debug_lock, combined_meta
 
 def gsa_download_route(accession, workdir, debug_file, debug_lock):
     fastq_dir = os.path.join(workdir, "fastq_data")
-    tmp_fastq_dir = os.path.join(fastq_dir, f"tmp/fastq_{accession}_{os.getpid()}")
-    os.makedirs(tmp_fastq_dir, exist_ok=True)
+    os.makedirs(fastq_dir, exist_ok=True)
+    tmp_fastq_dir = tempfile.mkdtemp(dir=fastq_dir, prefix="biowzrd-")
 
     iseq = shutil.which("iseq")
     if not iseq:
@@ -386,7 +396,7 @@ def gsa_download_route(accession, workdir, debug_file, debug_lock):
         shutil.rmtree(tmp_fastq_dir, ignore_errors=True)
         return False
 
-    fastqs = glob.glob(os.path.join(tmp_fastq_dir, f"{accession}*.fastq"))
+    fastqs = accession_files(tmp_fastq_dir, accession, ".fastq")
     if not fastqs:
         log_debug_message(f"[gsa_download_route] No FASTQs found after iseq for {accession}", debug_file, debug_lock)
         shutil.rmtree(tmp_fastq_dir, ignore_errors=True)
@@ -493,7 +503,7 @@ def check_and_sort_fastqs(args, n_threads_per_worker):
 
     for acc in missing:
         tmp_fastq_dir = os.path.join(args.tmp_dir or fastq_dir, f"tmp/fastq_{acc}_{os.getpid()}")
-        gz_files = glob.glob(os.path.join(fastq_dir, f"{acc}*.fastq.gz"))
+        gz_files = accession_files(fastq_dir, acc, ".fastq.gz")
         sra_file = os.path.join(fastq_dir, f"{acc}.sra")
 
         if gz_files:
@@ -524,8 +534,8 @@ def check_and_sort_fastqs(args, n_threads_per_worker):
 
         if os.path.exists(sra_file):
             try:
-                for pattern in [f"{acc}*.fastq", f"{acc}*.fastq.gz"]:
-                    for f in glob.glob(os.path.join(fastq_dir, pattern)):
+                for suffix in (".fastq", ".fastq.gz"):
+                    for f in accession_files(fastq_dir, acc, suffix):
                         remove_file_safely(f, args.debug_file, args.debug_lock)
 
                 mem_bytes = psutil.virtual_memory().available
@@ -541,9 +551,9 @@ def check_and_sort_fastqs(args, n_threads_per_worker):
                     "--force"
                 ], f"[check_and_sort_fastqs] fasterq-dump failed for {acc}", args.debug_file, args.debug_lock)
 
-                compress_fastqs(acc, fastq_dir, args.debug_file, debug_lock)
+                compress_fastqs(acc, fastq_dir, args.debug_file, args.debug_lock)
 
-                gz_files = glob.glob(os.path.join(fastq_dir, f"{acc}*.fastq.gz"))
+                gz_files = accession_files(fastq_dir, acc, ".fastq.gz")
                 if gz_files and all(is_valid_gzip(gz) for gz in gz_files):
                     lengths = set()
                     for gz in gz_files:
@@ -568,10 +578,6 @@ def final_validation(args, n_threads_per_worker):
     expected = validate_accessions_file(args.accessions_file, args.debug_file, args.debug_lock)
     bio_dir = os.path.join(args.workdir, "fastq_data", "fastq_biologicaldata")
     fastq_dir = os.path.join(args.workdir, "fastq_data")
-
-    for fq in glob.glob(os.path.join(fastq_dir, "*.fastq")):
-        log_debug_message(f"[final_validation] Removing leftover FASTQ: {fq}", args.debug_file, args.debug_lock)
-        remove_file_safely(fq, args.debug_file, args.debug_lock)
 
     bio_files = {
         re.match(r"(.+?)(?:_\d+)?\.fastq\.gz$", f.name).group(1)
@@ -603,19 +609,19 @@ def final_validation(args, n_threads_per_worker):
                 f.write(f"{acc}\n")
         if args.clean_unexpected:
             for acc in unexpected:
-                for f in glob.glob(os.path.join(bio_dir, f"{acc}*.fastq.gz")):
+                for f in accession_files(bio_dir, acc, ".fastq.gz"):
                     remove_file_safely(f, args.debug_file, args.debug_lock)
                 log_debug_message(f"[final_validation] Removed unexpected file(s) for {acc}",
                                   args.debug_file, args.debug_lock)
     elif os.path.exists(notinaccessions_file):
         log_debug_message(f"[final_validation] No unexpected files; removing stale {notinaccessions_file}",
                           args.debug_file, args.debug_lock)
-        os.remove(notinaccessions_file)
+        remove_file_safely(notinaccessions_file, args.debug_file, args.debug_lock)
 
     retry_these = []
     for acc in missing:
         sra_file = os.path.join(fastq_dir, f"{acc}.sra")
-        fastqs = glob.glob(os.path.join(fastq_dir, f"{acc}*.fastq.gz"))
+        fastqs = accession_files(fastq_dir, acc, ".fastq.gz")
         if not fastqs and not os.path.exists(sra_file):
             log_debug_message(f"[final_validation] {acc} completely missing. Will retry.",
                               args.debug_file, args.debug_lock)
@@ -625,7 +631,7 @@ def final_validation(args, n_threads_per_worker):
         log_debug_message(f"[final_validation] Found {len(incomplete)} incomplete files in fastq_biologicaldata not in completed.txt: {', '.join(sorted(incomplete))}",
                           args.debug_file, args.debug_lock)
         for acc in incomplete:
-            for f in glob.glob(os.path.join(bio_dir, f"{acc}*.fastq.gz")):
+            for f in accession_files(bio_dir, acc, ".fastq.gz"):
                 remove_file_safely(f, args.debug_file, args.debug_lock)
             log_debug_message(f"[final_validation] Removed incomplete file(s) for {acc} to redownload",
                               args.debug_file, args.debug_lock)
@@ -685,7 +691,7 @@ def write_sorted_unique_completed(completed_file, bio_files, debug_file, debug_l
         log_debug_message(f"[write_sorted_unique_completed] Updated {completed_file} with {len(bio_files)} accessions from fastq_biologicaldata",
                           debug_file, debug_lock)
     elif os.path.exists(completed_file):
-        os.remove(completed_file)
+        remove_file_safely(completed_file, debug_file, debug_lock)
         log_debug_message(f"[write_sorted_unique_completed] No bio files; removed {completed_file}",
                           debug_file, debug_lock)
 
@@ -719,51 +725,16 @@ def audit_and_repair_fastqs(args, debug_file, debug_lock, num_threads=16):
         if os.path.exists(stale):
             remove_file_safely(stale, debug_file, debug_lock)
 
-    log_debug_message(f"[audit] Completed audit, removed {len(to_remove)} files",
+    log_debug_message(f"[audit] Completed audit, isolated {len(to_remove)} files",
                       debug_file, debug_lock)
 
 ##########################
 # Cleanup Functions
 ##########################
 
-def cleanup_locks(args):
-    lock_files = [args.completed_lock, args.debug_lock, args.failed_lock]
-    for lock_file in lock_files:
-        if os.path.exists(lock_file):
-            try:
-                os.remove(lock_file)
-                sys.stderr.write(f"[INFO] Removed lock file: {lock_file}\n")
-            except Exception as e:
-                sys.stderr.write(f"[WARN] Failed to remove lock file {lock_file}: {e}\n")
-
-def cleanup_temp_dir(tmp_dir):
-    if tmp_dir and os.path.exists(tmp_dir):
-        try:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            sys.stderr.write(f"[INFO] Cleaned up temporary directory: {tmp_dir}\n")
-        except Exception as e:
-            sys.stderr.write(f"[WARN] Failed to clean up temporary directory {tmp_dir}: {e}\n")
-
-def cleanup_all_temps(workdir, debug_file, debug_lock):
-    fastq_dir = os.path.join(workdir, "fastq_data")
-    tmp_dir = os.path.join(fastq_dir, "tmp")
-    if os.path.exists(tmp_dir):
-        try:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            log_debug_message(f"[cleanup_all_temps] Removed {tmp_dir}", debug_file, debug_lock)
-        except Exception as e:
-            log_debug_message(f"[cleanup_all_temps] Failed to remove {tmp_dir}: {e}", debug_file, debug_lock)
-
-    for pattern in ["*.sra", "*.fastq"]:
-        for f in glob.glob(os.path.join(fastq_dir, pattern)):
-            remove_file_safely(f, debug_file, debug_lock)
-
 def signal_handler(sig, frame, args):
-    sys.stderr.write(f"[INFO] Received signal {sig}, cleaning up...\n")
-    cleanup_locks(args)
-    cleanup_temp_dir(args.tmp_dir)
-    cleanup_all_temps(args.workdir, args.debug_file, args.debug_lock)
-    sys.exit(1)
+    raise SystemExit(128 + sig)
+
 
 def run_b3(fq, debug_file, debug_lock):
     try:
@@ -826,17 +797,16 @@ def parse_args():
     parser.add_argument("--tmp-dir", default=None,
                         help="Directory for temporary files (default: within workdir/fastq_data)")
     parser.add_argument("--clean-unexpected", action="store_true",
-                        help="Remove files in fastq_biologicaldata not in accessions file")
+                        help="Isolate files in fastq_biologicaldata not in accessions file")
     parser.add_argument("--verify-checksums", action="store_true",
                     help="Enable b3sum checksum verification during audit")
     return parser.parse_args()
 
 def main():
     args = parse_args()
-    atexit.register(cleanup_locks, args)
-    if args.tmp_dir:
-        atexit.register(cleanup_temp_dir, args.tmp_dir)
-    
+    if args.num_workers is not None and args.num_workers < 1:
+        raise SystemExit("--num-workers must be positive")
+    num_workers = n_threads_per_worker = 1
     signal.signal(signal.SIGINT, lambda sig, frame: signal_handler(sig, frame, args))
     signal.signal(signal.SIGTERM, lambda sig, frame: signal_handler(sig, frame, args))
 
@@ -911,7 +881,7 @@ def main():
     
         # 2) Determine how many workers and threads each should use
         total_cores = os.cpu_count() or 4
-        min_threads_per_worker = 4
+        min_threads_per_worker = min(total_cores, 4)
         max_workers_cap = 64
     
         if args.num_workers is None:
@@ -920,11 +890,11 @@ def main():
             num_workers = min(max_by_cores, len(to_download), max_workers_cap)
         else:
             # Honor user‐requested cap
-            num_workers = min(args.num_workers, len(to_download), max_workers_cap)
+            num_workers = min(args.num_workers, total_cores, len(to_download), max_workers_cap)
     
         # Each worker gets at least min_threads_per_worker threads
         n_threads_per_worker = max(
-            min_threads_per_worker,
+            1,
             total_cores // num_workers
         )
     
@@ -1006,7 +976,7 @@ def main():
         args,
         args.debug_file,
         args.debug_lock,
-        num_threads=min(args.num_workers, 16)
+        num_threads=min(num_workers, 16)
     )
 
     log_debug_message("[main] Post-processing: Checking and sorting FASTQs...", args.debug_file, args.debug_lock)
@@ -1021,15 +991,12 @@ def main():
         lock_file=os.path.join(args.workdir, "fastq_data", "fastq_checksums.b3.lock"),
         debug_file=args.debug_file,
         debug_lock=args.debug_lock,
-        num_threads=min(args.num_workers, 16)
+        num_threads=min(num_workers, 16)
     )
 
     log_debug_message("[main] Writing sorted list of unique completed accessions based on fastq_biologicaldata...", 
                       args.debug_file, args.debug_lock)
     write_sorted_unique_completed(args.completed_file, final_bio_files, args.debug_file, args.debug_lock)
-
-    log_debug_message("[main] Cleaning up all temporary files...", args.debug_file, args.debug_lock)
-    cleanup_all_temps(args.workdir, args.debug_file, args.debug_lock)
 
     log_debug_message("[main] Pipeline finished successfully.", args.debug_file, args.debug_lock)
     print("[INFO] All done.")

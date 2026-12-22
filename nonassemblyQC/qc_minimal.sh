@@ -18,8 +18,8 @@ MAX_JOBS=20
 ADAPTER_FILE="$CONDA_PREFIX/opt/bbmap/resources/adapters.fa"
 
 CHECKPOINT_FILE="completed_qc.txt"
-INPUT_DIR="/storage/home/mak6930/scratch/all/fastq_data"
-OUTPUT_DIR="/storage/home/mak6930/scratch/all/qc"
+INPUT_DIR="${INPUT_DIR:-fastq_data}"
+OUTPUT_DIR="${OUTPUT_DIR:-qc}"
 
 # Create necessary directories
 mkdir -p "$OUTPUT_DIR"
@@ -181,6 +181,7 @@ echo "\$SAMPLE_NAME" >> "\$CHECKPOINT_FILE"
 echo "Finished processing \$SAMPLE_NAME!"
 EOT
 
+    : "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT before launching jobs}"
     sbatch "$JOB_SCRIPT"
     echo "Submitted job for sample: $SAMPLE with memory $MEM_REQUIRED"
 

@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "biowzrd"
+version = "0.2.0rc1"
+description = "Public sequencing metadata, read integrity checks and portable microbiome analysis tools"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{name = "Maxwell A. Konnaris"}]
+keywords = ["bioinformatics", "FASTQ", "metadata", "microbiome"]
+
+[project.urls]
+Repository = "https://github.com/maxwellkonnaris/biowzrd"
+Issues = "https://github.com/maxwellkonnaris/biowzrd/issues"
+
+[project.scripts]
+biowzrd = "biowzrd.cli:main"
+
+[project.optional-dependencies]
+tree = ["biopython>=1.81"]
+ml = ["tokenizers>=0.15,<1", "biopython>=1.81"]
+embeddings = ["sentence-transformers>=3"]
+test = ["pytest>=8", "biopython>=1.81", "tokenizers>=0.15,<1", "pandas>=2", "tqdm>=4.65", "psutil>=5", "tenacity>=8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/biowzrd"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"plotting/theme.R" = "biowzrd/resources/theme.R"
+"microbiomecounts/run_dada2.R" = "biowzrd/resources/run_dada2.R"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/biowzrd/", "LICENSE", "README.md", "docs/", "tests/", "plotting/theme.R", "microbiomecounts/run_dada2.R", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "microbiomecounts/tests"]
+pythonpath = ["src", "."]

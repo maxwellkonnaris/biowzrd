@@ -8,8 +8,8 @@
 #SBATCH --ntasks=1
 
 # Configuration 
-INPUT_DIR="/storage/home/mak6930/scratch/all/qc"       # Location of FASTQ files
-OUTPUT_DIR="/storage/home/mak6930/scratch/all/kmer_counts"  # Where Jellyfish outputs go
+INPUT_DIR="${INPUT_DIR:-qc}"
+OUTPUT_DIR="${OUTPUT_DIR:-kmer_counts}"
 CHECKPOINT_FILE="completed_kmer.txt"                  # File to track completed k-mer sizes
 HASH_SIZE="1G"                                       # Hash size parameter for Jellyfish
 THREADS=4                                            # Number of threads for Jellyfish
@@ -158,6 +158,7 @@ EOT
         chmod +x "$JOB_SCRIPT"
 
         # Submit the job and store the job ID
+        : "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT before launching jobs}"
         JOB_ID=$(sbatch "$JOB_SCRIPT" | awk '{print $4}')
         echo "$JOB_ID $FILE_NAME $KMER_SIZE" >> "$ACTIVE_JOBS_FILE"
 

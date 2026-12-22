@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 import os
+import re
 import sys
 import subprocess
 import time
 import fcntl
 import glob
-import atexit
 import argparse
 import shutil
 import psutil
@@ -116,9 +116,15 @@ def release_token():
         with open(os.path.join(workdir, "logs", "lock_errors.log"), "a") as errf:
             errf.write(f"[{time.ctime()}] FAILED LOCK FOR {accession}: {str(e)}\n")
 
+def accession_files(directory, accession, suffix):
+    """A prefix match for SRR1 must never capture SRR10."""
+    pattern = re.compile(re.escape(accession) + r"(?:_\d+)?" + re.escape(suffix))
+    return [path for path in glob.glob(os.path.join(glob.escape(str(directory)), glob.escape(accession) + "*" + suffix))
+            if pattern.fullmatch(os.path.basename(path))]
+
+
 def compress_fastqs(fastq_dir, accession, debug_lock_path):
-    pattern = os.path.join(fastq_dir, f"{accession}*.fastq")
-    fastq_files = glob.glob(pattern)
+    fastq_files = accession_files(fastq_dir, accession, ".fastq")
     for fq in fastq_files:
         if not fq.endswith(".gz"):
             try:
@@ -151,11 +157,9 @@ def is_valid_gzip(path):
 
 def cleanup_invalid_fastqs(fastq_dir, accession):
     removed = False
-    for f in glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq.gz")):
+    for f in accession_files(fastq_dir, accession, ".fastq.gz"):
         if not is_valid_fastq(f) or not is_valid_gzip(f):
-            print(f"[WARN] Removing invalid or empty file: {f}")
-            os.remove(f)
-            removed = True
+            raise ValueError(f"Invalid file preserved for review: {f}")
     return removed
 
 def sra_route(accession, fastq_dir, metadata_dir, combined_meta, debug_lock_path, checkpoint_lock, threads, mem):
@@ -242,7 +246,7 @@ def sra_route(accession, fastq_dir, metadata_dir, combined_meta, debug_lock_path
     if not success_meta:
         return False
 
-    all_fastqs = glob.glob(os.path.join(fastq_dir, f"{accession}*.fastq"))
+    all_fastqs = accession_files(fastq_dir, accession, ".fastq")
     if not all_fastqs:
         log_debug_message(debug_lock_path, f"ERROR: {accession} No .fastq from SRA route.")
         return False
@@ -315,11 +319,16 @@ def classify_fastq_by_read_type(accession, fastq_dir, debug_lock_path):
 # Main entry point
 ##########################
 if __name__ == "__main__":
+    args = parse_cli_args()
+    accession = args.accession or read_env_var("ACCESSION")
+    if not re.fullmatch(r"[DES]RR[0-9]+", accession):
+        raise SystemExit("Expected an ENA/SRA run identifier")
+    if args.dry_run:
+        print(f"Would retrieve {accession} in {args.workdir or os.getenv('WORKDIR', '.')}")
+        raise SystemExit(0)
     check_required_tools([
         "prefetch", "fasterq-dump", "esearch", "efetch", "wget", "curl", "gzip", "pigz", "vdb-dump"
     ])
-
-    args = parse_cli_args()
 
     if args.accession:
         os.environ["ACCESSION"] = args.accession
@@ -370,8 +379,7 @@ if __name__ == "__main__":
             raise
     
         try:
-            gz_pattern = os.path.join(fastq_dir, f"{accession}*.fastq.gz")
-            found_gz = glob.glob(gz_pattern)
+            found_gz = accession_files(fastq_dir, accession, ".fastq.gz")
             if not found_gz:
                 msg = f"[glob] No FASTQ files found after compressing {accession}"
                 log_debug_message(debug_lock, msg)
@@ -400,13 +408,6 @@ if __name__ == "__main__":
             cleanup_invalid_fastqs(fastq_dir, accession)
         except Exception as e:
             log_debug_message(debug_lock, f"[cleanup_invalid_fastqs] Exception: {e}")
-            raise
-    
-        try:
-            sra_file_path = os.path.join(fastq_dir, f"{accession}.sra")
-            remove_file_safely(sra_file_path, accession, debug_lock)
-        except Exception as e:
-            log_debug_message(debug_lock, f"[remove_file_safely] Exception: {e}")
             raise
     
         try:

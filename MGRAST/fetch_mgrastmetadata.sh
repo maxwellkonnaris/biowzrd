@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
+set -euo pipefail
 # Check if the first argument is "--default"
-if [ "$1" == "--default" ]; then
+if [ "${1:-}" == "--default" ]; then
   echo "Running in default mode (non-interactive)"
   sequence_type="Amplicon"
   target_gene="16S"
@@ -37,9 +38,13 @@ page_url="https://api.mg-rast.org/search?sequence_type=${sequence_type}&target_g
 
 echo "Using search URL: $page_url"
 
+destination="$PWD"
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+cd "$scratch"
 # Download the first chunk
 echo "Fetching first page of results from: $page_url"
-curl -ks "$page_url" -o "chunk-0.json"
+curl -fsS --retry 2 "$page_url" -o "chunk-0.json"
 
 # Parse the JSON
 first_json=$(cat "chunk-0.json")
@@ -76,11 +81,12 @@ download_chunk_with_retry() {
     local temp_file
     temp_file=$(mktemp)
     echo "Downloading: $url -> $temp_file (attempt $((attempts+1))/$max_attempts)"
-    curl -ks "$url" -o "$temp_file"
+    [[ "$url" == https://api.mg-rast.org/search\?* ]] || return 1
+    curl -fsS --retry 2 "$url" -o "$temp_file"
     local count
     count=$(jq '.data | length' "$temp_file")
     echo "Chunk has $count records"
-    if [ "$count" -gt "$best_count" ]; then
+    if [ "$count" -gt "$best_count" ] || [ ! -f "$outfile" ]; then
       best_count=$count
       cp "$temp_file" "$outfile"
     fi
@@ -90,7 +96,7 @@ download_chunk_with_retry() {
       return 0
     fi
     rm "$temp_file"
-    ((attempts++))
+    ((++attempts))
     sleep 30
   done
 
@@ -100,7 +106,7 @@ download_chunk_with_retry() {
 
 # While we still have a 'next' URL, keep paginating
 while [ -n "$next_url" ]; do
-  ((n++))
+  ((++n))
   outfile="chunk-${n}.json"
 
   # Download the chunk with retries if it's too small
@@ -152,12 +158,15 @@ done
 echo "Combining all chunks' data into all_data.json..."
 jq -s '[.[].data[]]' chunk-*.json > all_data.json
 
-rm -rf *chunk*
+
 # Final record count
 final_count=$(jq 'length' all_data.json)
 
 echo "✅ Download complete!"
 echo "We retrieved $final_count records in total (MG-RAST originally reported $total_count)."
 
-jq -r '.[].metagenome_id' all_data.json >> mgrastsamples.txt
+jq -r '.[].metagenome_id' all_data.json > mgrastsamples.txt
+set -C
+cat all_data.json > "$destination/all_data.json"
+cat mgrastsamples.txt > "$destination/mgrastsamples.txt"
 echo "Saved sequence IDs to mgrastsamples.txt"

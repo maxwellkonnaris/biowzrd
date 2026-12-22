@@ -12,23 +12,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 import shutil
 
-# Store current working directory
 CWD = os.getcwd()
-print(f"DEBUG: Current working directory is {CWD}", flush=True)
-
-# Check if CWD is writable
-try:
-    with open(os.path.join(CWD, "test_write.txt"), "w") as f:
-        f.write("test")
-    os.remove(os.path.join(CWD, "test_write.txt"))
-    print("DEBUG: CWD is writable", flush=True)
-except Exception as e:
-    print(f"Error: CWD {CWD} is not writable: {e}", flush=True)
-    sys.exit(1)
-
-# Force output flushing for SLURM
-sys.stdout.flush()
-print("DEBUG: Script initializing", flush=True)
 
 # Check if Biopython is installed.
 try:
@@ -710,40 +694,18 @@ def main():
     parser.add_argument("--slurm", action="store_true",
                         help="Submit as a SLURM batch job instead of running interactively.")
     args = parser.parse_args()
-    print(f"DEBUG: Parsed arguments: {vars(args)}", flush=True)
-
-    # Handle SLURM batch submission
+    email = args.email or os.getenv("NCBI_EMAIL")
+    api_key = args.api_key or os.getenv("NCBI_API_KEY")
     if args.slurm:
+        import shlex
         import subprocess
-        print("DEBUG: Preparing SLURM submission", flush=True)
-        slurm_script = f"""#!/bin/bash
-#SBATCH --time=4:00:00
-#SBATCH --mem=16G
-#SBATCH --cpus-per-task=16
-#SBATCH --output={os.path.join(CWD, 'fetch-%j.out')}
-#SBATCH --error={os.path.join(CWD, 'fetch-%j.err')}
-#SBATCH --chdir={CWD}
-
-echo "DEBUG: SLURM job starting"
-echo "DEBUG: Current working directory: $PWD"
-echo "DEBUG: Python version: $(python --version)"
-echo "DEBUG: Python path: $(which python)"
-python {os.path.abspath(__file__)} {args.input_file} -o {args.output_file} --runs-only {args.runs_only} --fail-log {args.fail_log} --email {args.email or ''} --api-key {args.api_key or ''} {'--verbose' if args.verbose else ''} --threads {args.threads}
-"""
-        slurm_script_path = os.path.join(CWD, "accession_slurm.sh")
-        try:
-            with open(slurm_script_path, "w") as f:
-                f.write(slurm_script)
-            print(f"DEBUG: Wrote SLURM script to {slurm_script_path}", flush=True)
-            result = subprocess.run(["sbatch", slurm_script_path], capture_output=True, text=True, check=True)
-            print(f"Submitted SLURM job: {result.stdout.strip()}", flush=True)
-            sys.exit(0)
-        except subprocess.CalledProcessError as e:
-            print(f"Error submitting SLURM job: {e.stderr}", flush=True)
-            sys.exit(1)
-
-    email = args.email if args.email else input("Enter your email (required for NCBI queries): ").strip()
-    api_key = args.api_key if args.api_key else input("Enter your NCBI API key (press enter if none): ").strip()
+        account = os.getenv("SBATCH_ACCOUNT")
+        if not account or not email or args.api_key:
+            parser.error("Set SBATCH_ACCOUNT, supply an email, and use NCBI_API_KEY instead of --api-key")
+        cmd = [sys.executable, os.path.abspath(__file__), *[v for v in sys.argv[1:] if v != "--slurm"]]
+        subprocess.run(["sbatch", "--account", account, "--time=4:00:00", "--mem=16G",
+                        f"--cpus-per-task={min(10,max(1,args.threads))}", "--wrap", shlex.join(cmd)], check=True)
+        return
 
     if not email:
         print("Error: Email is required for NCBI queries.", flush=True)
@@ -760,7 +722,7 @@ python {os.path.abspath(__file__)} {args.input_file} -o {args.output_file} --run
     print(f"Processing {total_accessions} accessions.", flush=True)
 
     # Create temp directory in CWD
-    temp_dir = os.path.join(CWD, "temp_accession")
+    temp_dir = tempfile.mkdtemp(prefix="temp_accession-", dir=CWD)
     try:
         os.makedirs(temp_dir, exist_ok=True)
         print(f"DEBUG: Created temp directory {temp_dir}", flush=True)
@@ -772,6 +734,8 @@ python {os.path.abspath(__file__)} {args.input_file} -o {args.output_file} --run
 
     # Process accessions
     print(f"DEBUG: Starting processing with {threads} threads", flush=True)
+    if any(not re.fullmatch(r"[a-zA-Z0-9_.-]+", acc) for acc in accessions):
+        parser.error("Invalid accession")
     tasks = [(acc, email, api_key, args.verbose, temp_dir) for acc in accessions]
     if threads == 1:
         # Single-threaded mode

@@ -2,8 +2,8 @@ import gzip
 import pytest
 from pathlib import Path
 
-# adjust this import to your actual meta‐script name
-import generate_meta_counts as pm
+pytest.importorskip("fcntl")
+from microbiomecounts import python_meta as pm
 
 def make_csv(tmp_path, header, rows, delim=","):
     f = tmp_path / "input_meta.csv"

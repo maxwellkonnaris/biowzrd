@@ -68,7 +68,7 @@ def fetch_pubmed_data(pmid):
     Fetches the data from PubMed for a given PMID.
     Retries every 30 seconds if a 429 (Too Many Requests) or network error occurs.
     """
-    while True:
+    for attempt in range(3):
         try:
             handle = Entrez.efetch(db="pubmed", id=pmid, retmode="xml")
             records = Entrez.read(handle)
@@ -77,7 +77,9 @@ def fetch_pubmed_data(pmid):
             time.sleep(0.5)
             return records
         except Exception as e:
-            print(f"Error fetching PMID {pmid}: {e}. Retrying in 30 seconds...")
+            if attempt == 2:
+                raise RuntimeError(f"Failed to retrieve PMID {pmid}") from e
+            print(f"Retrying PMID {pmid} in 30 seconds...")
             time.sleep(30)
 
 import re

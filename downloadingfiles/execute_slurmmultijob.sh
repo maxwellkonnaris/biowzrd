@@ -287,6 +287,7 @@ release_token() {
 # cleanup_successful_jobs function
 ########################################
 cleanup_successful_jobs() {
+  [[ "${CLEAN_SUCCESSFUL_JOBS:-0}" == 1 ]] || return 0
   (
     flock -n 9 || return 0
     
@@ -397,7 +398,6 @@ submit_job() {
 #SBATCH --mem=${SLURM_MEM}
 #SBATCH --cpus-per-task=${CPUS}
 #SBATCH --ntasks=1
-#SBATCH --account=one
 
 set -euo pipefail
 
@@ -440,6 +440,7 @@ exit \$EXIT_CODE
 EOF
 
   chmod +x "$JOB_SCRIPT" || { echo "ERROR: Failed to make $JOB_SCRIPT executable" >&2; return 1; }
+  : "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT before launching jobs}"
   sbatch "$JOB_SCRIPT" && { echo "Submitted job for item: $ITEM" >&2; return 0; }
   return 1
 }
