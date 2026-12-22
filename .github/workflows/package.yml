@@ -5,6 +5,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: macOS test runner
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-latest
 
 permissions:
   contents: read
@@ -48,7 +56,8 @@ jobs:
         include:
           - { os: ubuntu-latest, python: "3.10" }
           - { os: ubuntu-latest, python: "3.13" }
-          - { os: macos-latest, python: "3.13" }
+          - os: ${{ inputs.mac_runner || 'macos-15-intel' }}
+            python: "3.13"
           - { os: windows-latest, python: "3.13" }
     runs-on: ${{ matrix.os }}
     steps:
