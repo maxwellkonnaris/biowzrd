@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from importlib.resources import as_file, files
 from pathlib import Path
 
+from .reads import summarize
 from .tables import output, rows, write_rows
 
 TOOLS = {
@@ -25,7 +26,7 @@ ASSETS = {"theme.R": "plotting", "run_dada2.R": "microbiomecounts"}
 
 def doctor():
     report = {name: shutil.which(name) for name in TOOLS}
-    for name in ("Bio", "tokenizers", "sentence_transformers"):
+    for name in ("Bio", "tokenizers", "sentence_transformers", "numpy", "mcp"):
         report[name] = importlib.util.find_spec(name) is not None
     if report["Rscript"]:
         try:
@@ -56,8 +57,8 @@ def workdir(destination):
     marker = root / "INCOMPLETE"
     marker.write_text("Do not use partial results. Retry in a new directory.\n")
     yield root
+    marker.write_text("All requested steps finished.\n")
     marker.rename(root / "COMPLETE")
-    (root / "COMPLETE").write_text("All requested steps finished.\n")
 
 
 def run(command, root, expected=()):
@@ -125,8 +126,6 @@ def external(args):
             if not row["RunAccession"].strip() or row.get("Validated", "1") != "1":
                 raise ValueError("Expected a nonempty run ID and a validated input")
             row["Fastq1"] = str(file_path(table.parent / row["Fastq1"]))
-            from .reads import summarize
-
             summarize(row["Fastq1"])
             records.append(row)
         if (

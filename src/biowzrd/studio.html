@@ -1,0 +1,1139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>biowzrd · Local analysis</title>
+    <style>
+      :root {
+        --ink: #172d39;
+        --muted: #526975;
+        --accent: #006f62;
+        --line: #dbe4e7;
+        --soft: #eef5f3;
+        --bg: #f4f7f8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--bg);
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select,
+      .file {
+        cursor: pointer;
+        border: 1px solid #c9d6db;
+        background: white;
+        border-radius: 8px;
+        padding: 8px 13px;
+        font-weight: 570;
+      }
+      button:hover,
+      .file:hover {
+        background: var(--soft);
+        border-color: #91b5ae;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid #d78836;
+        outline-offset: 3px;
+      }
+      header {
+        background: #102f3a;
+        color: #fff;
+      }
+      .bar,
+      main {
+        max-width: 1220px;
+        margin: auto;
+        padding: 0 36px;
+      }
+      .bar,
+      .row,
+      .tools,
+      .pager {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .bar {
+        min-height: 72px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        font-weight: 720;
+        letter-spacing: -1.1px;
+        font-size: 25px;
+        gap: 10px;
+      }
+      .brand svg {
+        height: 34px;
+        width: 34px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .local {
+        font-size: 13px;
+        color: #c1d9da;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .local:before {
+        content: "";
+        border-radius: 50%;
+        background: #68ddba;
+        width: 7px;
+        height: 7px;
+      }
+      .bar button {
+        background: transparent;
+        border-color: #60808a;
+        color: white;
+      }
+      .bar button:hover {
+        background: #234b55;
+      }
+      .bar .primary,
+      .primary {
+        background: #007565;
+        border-color: #007565;
+        color: white;
+      }
+      .bar .primary {
+        background: #85eccb;
+        color: #113d3d;
+      }
+      .primary:hover {
+        background: #005b50;
+      }
+      .bar .primary:hover {
+        background: #abf2d9;
+      }
+      main {
+        padding-top: 34px;
+        padding-bottom: 48px;
+      }
+      h1 {
+        font-size: clamp(27px, 3.3vw, 38px);
+        line-height: 1.15;
+        letter-spacing: -1.4px;
+        margin: 6px 0 8px;
+        overflow-wrap: anywhere;
+      }
+      h2 {
+        font-size: 17px;
+        letter-spacing: -0.35px;
+        margin: 0;
+      }
+      p {
+        margin: 6px 0;
+        color: var(--muted);
+      }
+      .eyebrow {
+        font-size: 11px;
+        text-transform: uppercase;
+        font-weight: 750;
+        letter-spacing: 1.6px;
+        color: var(--accent);
+      }
+      #source {
+        overflow-wrap: anywhere;
+      }
+      .badge {
+        font-size: 12px;
+        color: #825400;
+        background: #fff2d5;
+        border-radius: 6px;
+        padding: 4px 8px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+        gap: 14px;
+        margin: 24px 0 18px;
+      }
+      .panel,
+      .card {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        box-shadow: 0 2px 3px #23394505;
+        min-width: 0;
+      }
+      .card {
+        padding: 16px 21px;
+      }
+      .card strong {
+        display: block;
+        font-size: clamp(22px, 2.5vw, 30px);
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.7px;
+        margin-top: 3px;
+        overflow-wrap: anywhere;
+      }
+      .card span {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr);
+        gap: 18px;
+      }
+      .panel {
+        padding: 21px 23px;
+      }
+      .tools {
+        justify-content: space-between;
+      }
+      .tools select {
+        font-size: 13px;
+        padding: 5px 8px;
+        max-width: 100%;
+      }
+      .plot {
+        margin: 19px 0 5px;
+        display: grid;
+        gap: 11px;
+        max-height: 320px;
+        overflow: auto;
+      }
+      .mark {
+        display: grid;
+        grid-template-columns: minmax(70px, 23%) 1fr minmax(63px, 18%);
+        gap: 12px;
+        align-items: center;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      .mark b {
+        font-weight: 550;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .mark span {
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+      .track {
+        border-radius: 4px;
+        height: 13px;
+        background: #edf3f5;
+        position: relative;
+      }
+      .fill {
+        height: 100%;
+        border-radius: 4px;
+        position: absolute;
+        background: #138b7e;
+      }
+      .fill.neg {
+        background: #c4763f;
+      }
+      #notes {
+        padding-left: 18px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #notes li {
+        margin: 9px 0;
+      }
+      #notes li::marker {
+        color: var(--accent);
+      }
+      #notePanel {
+        background: #f9fcfb;
+      }
+      .box {
+        margin-top: 18px;
+        overflow: hidden;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        overflow: auto;
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 10px;
+        margin-bottom: 16px;
+      }
+      .tabs button {
+        white-space: nowrap;
+        border-color: transparent;
+        color: var(--muted);
+        padding: 7px 12px;
+      }
+      .tabs button[aria-pressed="true"] {
+        background: #e0f3ed;
+        color: #006358;
+      }
+      .scroll {
+        overflow: auto;
+        margin: 14px -23px 0;
+      }
+      table {
+        border-collapse: collapse;
+        white-space: nowrap;
+        width: 100%;
+        text-align: left;
+        font-variant-numeric: tabular-nums;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 11px 16px;
+        border-bottom: 1px solid #e6ecee;
+        max-width: 340px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      th:first-child,
+      td:first-child {
+        padding-left: 23px;
+      }
+      th {
+        background: #f3f7f8;
+        color: #3d5864;
+      }
+      th button {
+        background: none;
+        border: none;
+        padding: 0;
+        font-size: 12px;
+        letter-spacing: 0.2px;
+      }
+      tr:hover td {
+        background: #f6faf9;
+      }
+      .pager {
+        margin-top: 15px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .pager button {
+        padding: 4px 10px;
+      }
+      input {
+        max-width: 100%;
+        border: 1px solid #c9d6db;
+        border-radius: 7px;
+        padding: 8px 12px;
+        background: white;
+      }
+      dialog {
+        max-width: min(510px, 94vw);
+        width: 100%;
+        border: 0;
+        border-radius: 16px;
+        padding: 26px;
+        color: var(--ink);
+      }
+      dialog::backdrop {
+        background: #112e3a70;
+      }
+      dialog h2 {
+        font-size: 22px;
+      }
+      dialog label {
+        display: block;
+        font-weight: 600;
+        margin: 18px 0 6px;
+      }
+      dialog select,
+      dialog input {
+        width: 100%;
+      }
+      .actions {
+        justify-content: flex-end;
+        margin-top: 20px;
+      }
+      #error {
+        color: #962b24;
+        overflow-wrap: anywhere;
+      }
+      #hint,
+      #chartHint,
+      .fine {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .empty {
+        padding: 20px 0;
+      }
+      footer {
+        padding: 20px 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 760px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .bar,
+        main {
+          padding-left: 16px;
+          padding-right: 16px;
+        }
+        .bar {
+          gap: 8px;
+          padding-top: 13px;
+          padding-bottom: 13px;
+        }
+        .brand {
+          font-size: 22px;
+        }
+        .local {
+          display: none;
+        }
+        main {
+          padding-top: 24px;
+        }
+        .cards {
+          grid-template-columns: 1fr 1fr;
+          gap: 9px;
+          margin: 16px 0;
+        }
+        .card {
+          padding: 13px;
+        }
+        .panel {
+          padding: 16px;
+        }
+        .scroll {
+          margin: 10px -16px 0;
+        }
+        .tools {
+          gap: 8px;
+        }
+        .bar button,
+        button {
+          font-size: 13px;
+          padding: 7px 10px;
+        }
+        .mark {
+          gap: 6px;
+        }
+        .pager {
+          gap: 6px;
+        }
+        .pager .spacer {
+          display: none;
+        }
+        .toolbar {
+          width: 100%;
+        }
+      }
+      @media print {
+        header,
+        button,
+        .pager,
+        input,
+        dialog {
+          display: none;
+        }
+        body {
+          background: white;
+        }
+        .panel,
+        .card {
+          box-shadow: none;
+        }
+        .scroll,
+        .plot {
+          max-height: none;
+          overflow: visible;
+        }
+        main {
+          padding: 0;
+        }
+        th button {
+          display: inline;
+        }
+        .panel {
+          break-inside: avoid;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand">
+          <svg aria-hidden="true" viewBox="0 0 36 36" fill="none" stroke-linecap="round" stroke-width="3">
+            <path d="M5 4C5 20 31 16 31 32M31 4C31 20 5 16 5 32" stroke="#82ecc9" />
+            <path d="M12 6H24M13 12H23M13 24H23M12 30H24" stroke="#f4fffb" stroke-width="2" /></svg
+          >biowzrd
+        </div>
+        <span class="spacer"></span><span class="local">Local processing</span
+        ><button id="demo">Example</button><button class="primary" id="open">Open data</button>
+      </div>
+    </header>
+    <main>
+      <div class="row">
+        <div class="eyebrow" id="kind"></div>
+        <span class="badge" id="badge">Synthetic example</span>
+      </div>
+      <div class="row">
+        <div style="min-width: 0; flex: 1 1 300px">
+          <h1 id="title"></h1>
+          <p id="source"></p>
+        </div>
+        <div class="row"><button id="save">Save report JSON</button><button id="print">Print</button></div>
+      </div>
+      <div class="cards" id="summary"></div>
+      <div class="grid">
+        <section class="panel">
+          <div class="tools">
+            <h2 id="chartTitle">Sample comparison</h2>
+            <select id="metric" aria-label="Chart metric"></select>
+          </div>
+          <div class="plot" id="plot"></div>
+          <p id="chartHint"></p>
+        </section>
+        <section class="panel" id="notePanel">
+          <h2>Reading the results</h2>
+          <ul id="notes"></ul>
+          <div id="settings" class="fine"></div>
+        </section>
+      </div>
+      <section class="panel box">
+        <nav class="tabs" id="tabs" aria-label="Results"></nav>
+        <div class="tools">
+          <input id="filter" type="search" placeholder="Search rows…" aria-label="Filter rows" /><button
+            id="export"
+          >
+            Export filtered CSV
+          </button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead id="head"></thead>
+            <tbody id="body"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span id="range" aria-live="polite"></span><span class="spacer"></span
+          ><button id="prev">Previous</button><button id="next">Next</button>
+        </div>
+      </section>
+      <footer>
+        biowzrd · Offline workspace · Files stay on this device. Check identifiers and metadata before
+        sharing exports.
+      </footer>
+    </main>
+    <dialog id="picker">
+      <form id="form">
+        <div class="tools">
+          <h2>Open local data</h2>
+          <button type="button" id="close" aria-label="Close">✕</button>
+        </div>
+        <p>Choose a file from your device. No upload or account is needed.</p>
+        <label for="mode">Analysis</label
+        ><select id="mode">
+          <option value="counts">Feature counts and diversity</option>
+          <option value="audit">Metadata quality</option>
+          <option value="fastq">Single FASTQ quality</option>
+          <option value="report">Reopen a biowzrd report</option>
+        </select>
+        <p id="hint"></p>
+        <label for="file">File</label><input type="file" id="file" required />
+        <p class="fine">
+          Up to 25 MiB uncompressed, including gzip files. For larger files or paired reads, use the command
+          line.
+        </p>
+        <p id="error" role="alert"></p>
+        <div class="row actions">
+          <button type="button" id="template">Get example CSV</button
+          ><button id="submit" class="primary">Analyze file</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      "use strict";
+      const embedded = /*REPORT*/null;
+      const $ = (id) => document.getElementById(id),
+        create = (tag, text) => {
+          const el = document.createElement(tag);
+          if (text != null) el.textContent = text;
+          return el;
+        };
+      const labels = {
+        fastp: "Filtering",
+        study: "Study report",
+        counts: "Count matrix",
+        audit: "Metadata",
+        fastq: "Read quality",
+      };
+      const label = (x) =>
+        String(x)
+          .replaceAll("_", " ")
+          .replace(/^[a-z]/, (a) => a.toUpperCase())
+          .replace(/^Gc /, "GC ")
+          .replace(/^Q30 /, "Q30 ");
+      const number = (x) =>
+        x == null || x === ""
+          ? "—"
+          : Number.isFinite(+x)
+            ? Number(x).toLocaleString("en-US", { maximumFractionDigits: 5 })
+            : String(x);
+      const note = (name, rows) => ({ name, rows, total: rows.length });
+      const example =
+        "Feature,Sample 01,Sample 02,Sample 03,Sample 04,Sample 05,Sample 06\nFeature A,1200,720,1420,900,580,730\nFeature B,650,1240,1000,510,1200,480\nFeature C,520,360,900,0,460,170\nFeature D,0,120,750,320,180,350\nFeature E,80,90,15,210,0,600\nFeature F,115,0,230,50,60,400\n";
+      let report, section, selection, sortKey, dir, page, cols;
+      const pageSize = 12;
+      function parse(text) {
+        text = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+        const delim = text.split("\n", 1)[0].includes("\t") ? "\t" : ",";
+        let data = [],
+          row = [],
+          val = "",
+          quoted = false,
+          after = false,
+          cells = 0;
+        for (let i = 0; i <= text.length; i++) {
+          let ch = text[i] ?? "\n";
+          if (quoted) {
+            if (ch === '"') {
+              if (text[i + 1] === '"') {
+                val += '"';
+                i++;
+              } else {
+                quoted = false;
+                after = true;
+              }
+            } else val += ch;
+            continue;
+          }
+          if (ch === delim || ch === "\n") {
+            if (++cells > 1500000) throw Error("Too many cells for the browser. Use the CLI.");
+            if (ch === delim || row.length || val || after) {
+              row.push(val);
+              if (ch === "\n") {
+                data.push(row);
+                row = [];
+              }
+            }
+            val = "";
+            after = false;
+          } else if (ch === '"' && !val && !after) quoted = true;
+          else if (after || ch === '"') throw Error("Unexpected quote at row " + (data.length + 1));
+          else val += ch;
+        }
+        if (quoted || data.length < 2) throw Error("Expected a header and data rows with balanced quotes.");
+        const header = data.shift().map((x) => x.trim());
+        if (header.some((k) => !k) || new Set(header).size !== header.length)
+          throw Error("Column names must be unique and nonempty.");
+        const bad = data.findIndex((r) => r.length !== header.length);
+        if (bad >= 0) throw Error("Wrong field count on row " + (bad + 2));
+        return { header, data };
+      }
+      function counts(text) {
+        const { header, data } = parse(text),
+          names = header.slice(1),
+          seen = new Set();
+        if (!names.length || names.length > 5000) throw Error("Use 1–5,000 sample columns in the browser.");
+        const metrics = names.map((sample) => ({
+          sample,
+          library_size: 0,
+          observed: 0,
+          shannon: 0,
+          simpson: 1,
+        }));
+        const features = [];
+        for (const row of data) {
+          const name = row[0].trim();
+          if (!name || seen.has(name)) throw Error("Missing or duplicate feature ID. Check " + name);
+          seen.add(name);
+          let total = 0,
+            observed = 0;
+          for (let i = 0; i < names.length; i++) {
+            const raw = row[i + 1].trim(),
+              v = Number(raw);
+            if (!/^\d{1,16}$/.test(raw) || !Number.isSafeInteger(v))
+              throw Error("Expected integer counts at " + name + " / " + names[i]);
+            row[i + 1] = v;
+            metrics[i].library_size += v;
+            total += v;
+            if (v) {
+              metrics[i].observed++;
+              observed++;
+            }
+          }
+          if (observed)
+            features.push({ feature: name, total, prevalence: observed / names.length, mean_fraction: 0 });
+        }
+        if (
+          !features.length ||
+          metrics.some((x) => !x.library_size || !Number.isSafeInteger(x.library_size))
+        )
+          throw Error("Each sample must have a positive, safe integer total.");
+        let f = 0;
+        for (const row of data) {
+          if (!row.slice(1).some(Boolean)) continue;
+          metrics.forEach((m, i) => {
+            const p = row[i + 1] / m.library_size;
+            if (p) m.shannon -= p * Math.log(p);
+            m.simpson -= p * p;
+            features[f].mean_fraction += p / names.length;
+          });
+          f++;
+        }
+        metrics.forEach((m) => (m.effective_features = Math.exp(m.shannon)));
+        return {
+          kind: "counts",
+          title: "Feature counts",
+          summary: {
+            samples: names.length,
+            features: features.length,
+            excluded: data.length - features.length,
+            counts: metrics.reduce((n, m) => n + m.library_size, 0),
+          },
+          sections: [note("samples", metrics), note("features", features)],
+          notes: [
+            "Library size sums the observed counts in each sample. All-zero features are excluded.",
+            "Shannon diversity uses natural logs. Simpson diversity is one minus the sum of squared fractions.",
+            "Compare sequencing depth before interpreting richness. Counts do not measure absolute abundance.",
+          ],
+        };
+      }
+      function audit(text) {
+        const { header, data } = parse(text);
+        const columns = header.map((column, i) => {
+          let blank = 0,
+            whitespace = 0,
+            numeric = 0,
+            nonfinite = 0;
+          for (const row of data) {
+            let v = row[i].trim();
+            if (!v) blank++;
+            else if (/^[-+]?(inf(inity)?|nan)$/i.test(v)) nonfinite++;
+            else if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(v)) {
+              if (Number.isFinite(+v)) numeric++;
+              else nonfinite++;
+            }
+            if (v !== row[i]) whitespace++;
+          }
+          return {
+            column,
+            present: data.length - blank,
+            blank,
+            whitespace,
+            numeric,
+            text: data.length - blank - numeric - nonfinite,
+            nonfinite,
+            fraction_missing: blank / data.length,
+          };
+        });
+        return {
+          kind: "audit",
+          title: "Metadata audit",
+          summary: {
+            records: data.length,
+            columns: header.length,
+            blank_cells: columns.reduce((n, c) => n + c.blank, 0),
+          },
+          sections: [note("columns", columns)],
+          notes: [
+            "Only empty and whitespace-only fields count as missing.",
+            "Whitespace counts values with leading or trailing spaces. Numeric-looking IDs are still treated as labels in your original file.",
+          ],
+        };
+      }
+      function fastq(text) {
+        const lines = text.replace(/\r\n?/g, "\n").split("\n");
+        if (lines.at(-1) === "") lines.pop();
+        if (!lines.length || lines.length % 4) throw Error("Expected four lines per FASTQ record.");
+        let reads = 0,
+          bases = 0,
+          gc = 0,
+          called = 0,
+          q30 = 0,
+          low = Infinity,
+          high = 0;
+        const lens = new Map();
+        for (let i = 0; i < lines.length; i += 4) {
+          const [h, s, sep, q] = lines.slice(i, i + 4),
+            id = h.slice(1).split(/\s/, 1)[0];
+          if (
+            !h.startsWith("@") ||
+            !id ||
+            !["+", "+" + id, "+" + h.slice(1)].includes(sep) ||
+            !/^[ACGTURYSWKMBDHVN]+$/i.test(s) ||
+            q.length !== s.length ||
+            !/^[!-~]+$/.test(q) ||
+            /^@[^ ]+\/(1)\s+2:|^@[^ ]+\/(2)\s+1:/.test(h)
+          )
+            throw Error("Invalid FASTQ record " + (reads + 1));
+          reads++;
+          bases += s.length;
+          low = Math.min(low, s.length);
+          high = Math.max(high, s.length);
+          lens.set(s.length, (lens.get(s.length) || 0) + 1);
+          for (let j = 0; j < s.length; j++) {
+            const c = s[j].toUpperCase();
+            if ("GC".includes(c)) gc++;
+            if ("ACGT".includes(c)) called++;
+            if (q.charCodeAt(j) >= 63) q30++;
+          }
+        }
+        return {
+          kind: "fastq",
+          title: "Read quality",
+          summary: { reads, bases, gc_fraction: called ? gc / called : null, q30_fraction: q30 / bases },
+          sections: [
+            note(
+              "lengths",
+              [...lens].sort((a, b) => a[0] - b[0]).map(([length, reads]) => ({ length, reads })),
+            ),
+          ],
+          notes: [
+            "Read lengths range from " +
+              low +
+              " to " +
+              high +
+              " bases. Mean length is " +
+              number(bases / reads) +
+              ".",
+            "Q30 assumes Phred+33. GC uses only A, C, G and T.",
+            "The check covers a single four-line FASTQ file. Use the command line to verify synchronized pairs.",
+          ],
+        };
+      }
+      function valid(r) {
+        const record = (o) => o && typeof o === "object" && !Array.isArray(o),
+          simple = (o) =>
+            record(o) &&
+            Object.values(o).every(
+              (x) => x == null || ["string", "boolean"].includes(typeof x) || Number.isFinite(x),
+            );
+        if (
+          !record(r) ||
+          r.schema_version !== 1 ||
+          !Object.hasOwn(labels, r.kind) ||
+          typeof r.title !== "string" ||
+          !simple(r.summary) ||
+          !Array.isArray(r.notes) ||
+          !r.notes.every((n) => typeof n === "string") ||
+          !Array.isArray(r.sections) ||
+          !r.sections.length ||
+          r.sections.length > 25 ||
+          r.sections.some(
+            (s) =>
+              !record(s) ||
+              typeof s.name !== "string" ||
+              !Array.isArray(s.rows) ||
+              !s.rows.length ||
+              s.rows.some((row) => !simple(row) || !Object.keys(row).length) ||
+              !Number.isInteger(s.total) ||
+              s.total < s.rows.length,
+          ) ||
+          (r.settings && !simple(r.settings)) ||
+          (r.source && typeof r.source !== "string")
+        )
+          throw Error("Expected a biowzrd report.json with schema version 1.");
+        return r;
+      }
+      function render(r) {
+        report = valid(r);
+        document.title = report.title + " · biowzrd";
+        $("kind").textContent = labels[r.kind];
+        $("badge").hidden = !r.example;
+        $("title").textContent = r.title;
+        $("source").textContent = r.source || "Report generated by biowzrd " + (r.version || "");
+        $("summary").replaceChildren();
+        for (const [k, v] of Object.entries(r.summary)) {
+          const card = create("div");
+          card.className = "card";
+          card.append(create("span", label(k)), create("strong", number(v)));
+          $("summary").append(card);
+        }
+        $("notes").replaceChildren(...r.notes.map((n) => create("li", n)));
+        $("settings").textContent = Object.entries(r.settings || {})
+          .filter(([k, v]) => v != null)
+          .map(([k, v]) => label(k) + " = " + v)
+          .join(" · ");
+        $("tabs").replaceChildren(
+          ...r.sections.map((s, i) => {
+            const b = create("button", label(s.name));
+            b.onclick = () => choose(i);
+            return b;
+          }),
+        );
+        choose(0);
+      }
+      function choose(i) {
+        section = report.sections[i];
+        cols = Object.keys(section.rows[0]);
+        sortKey = null;
+        dir = 1;
+        $("filter").value = "";
+        [...$("tabs").children].forEach((b, j) => b.setAttribute("aria-pressed", String(i === j)));
+        const numeric = cols
+          .slice(1)
+          .filter(
+            (k) =>
+              section.rows.some((r) => r[k] != null && r[k] !== "") &&
+              section.rows.every((r) => r[k] == null || r[k] === "" || Number.isFinite(+r[k])),
+          );
+        $("metric").replaceChildren(
+          ...numeric.map((k) => {
+            let o = create("option", label(k));
+            o.value = k;
+            return o;
+          }),
+        );
+        const defaults = {
+          filtering: "retained_fraction",
+          runs: "reads",
+          columns: "blank",
+          joined: "reads",
+          features: "total",
+          lengths: "reads",
+          files: "bytes",
+          distances: "bray_curtis",
+          groups: "mean_shannon",
+        };
+        if (numeric.includes(defaults[section.name])) $("metric").value = defaults[section.name];
+        $("metric").hidden = !numeric.length;
+        $("chartTitle").textContent =
+          {
+            samples: "Sample comparison",
+            columns: "Column comparison",
+            features: "Feature comparison",
+            runs: "Run comparison",
+          }[section.name] || label(section.name) + " overview";
+        filter();
+      }
+      function filter() {
+        const q = $("filter").value.toLowerCase().trim();
+        selection = section.rows.filter(
+          (row) => !q || Object.values(row).some((x) => String(x).toLowerCase().includes(q)),
+        );
+        if (sortKey) {
+          const numeric = selection.every((r) => Number.isFinite(+r[sortKey]) && r[sortKey] !== "");
+          selection.sort(
+            (a, b) =>
+              dir *
+              (numeric ? +a[sortKey] - +b[sortKey] : String(a[sortKey]).localeCompare(String(b[sortKey]))),
+          );
+        }
+        page = 0;
+        draw();
+      }
+      function plot() {
+        const k = $("metric").value,
+          shown = selection.slice(page * pageSize, (page + 1) * pageSize);
+        $("plot").replaceChildren();
+        $("chartHint").textContent = "";
+        if (!k || !shown.length) {
+          $("plot").append(create("p", k ? "No matching rows." : "No numeric metric in this table."));
+          return;
+        }
+        const values = shown.map((row) => +row[k]),
+          lo = Math.min(...values, 0),
+          hi = Math.max(...values, 0),
+          span = hi - lo || 1;
+        for (const row of shown) {
+          const v = +row[k],
+            name = section.name === "distances" ? row.sample_a + " / " + row.sample_b : row[cols[0]];
+          const mark = create("div");
+          mark.className = "mark";
+          const b = create("b", name);
+          b.title = name;
+          const track = create("div");
+          track.className = "track";
+          const fill = create("div");
+          fill.className = "fill" + (v < 0 ? " neg" : "");
+          fill.style.left = ((Math.min(0, v) - lo) / span) * 100 + "%";
+          fill.style.width = (Math.abs(v) / span) * 100 + "%";
+          track.append(fill);
+          mark.append(b, track, create("span", number(row[k])));
+          $("plot").append(mark);
+        }
+        $("chartHint").textContent = "Showing " + shown.length + " rows on this page · " + label(k);
+      }
+      function draw() {
+        const tr = create("tr");
+        for (const k of cols) {
+          const h = create("th"),
+            b = create("button", label(k) + (k === sortKey ? (dir > 0 ? " ↑" : " ↓") : ""));
+          b.onclick = () => {
+            dir = k === sortKey ? -dir : 1;
+            sortKey = k;
+            filter();
+          };
+          h.append(b);
+          tr.append(h);
+        }
+        $("head").replaceChildren(tr);
+        $("body").replaceChildren();
+        const start = page * pageSize,
+          end = Math.min(start + pageSize, selection.length);
+        for (const row of selection.slice(start, end)) {
+          const r = create("tr");
+          for (const k of cols) {
+            let v = row[k];
+            const c = create("td", typeof v === "number" ? number(v) : v === "" || v == null ? "—" : v);
+            c.title = v ?? "";
+            r.append(c);
+          }
+          $("body").append(r);
+        }
+        $("range").textContent =
+          (selection.length ? start + 1 : 0) +
+          "–" +
+          end +
+          " of " +
+          selection.length +
+          (section.total > section.rows.length || section.columns > cols.length
+            ? " · Preview of " +
+              section.total +
+              " rows × " +
+              (section.columns || cols.length) +
+              " columns. Full table in " +
+              section.name +
+              ".tsv"
+            : "");
+        $("prev").disabled = !page;
+        $("next").disabled = end >= selection.length;
+        $("export").disabled = !selection.length;
+        plot();
+      }
+      function download(name, type, content) {
+        const url = URL.createObjectURL(new Blob([content], { type })),
+          a = create("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+      function csv(val) {
+        let s = String(val ?? "");
+        if (/^\s*[=+\-@]/.test(s) && !Number.isFinite(Number(s))) s = "'" + s;
+        return '"' + s.replaceAll('"', '""') + '"';
+      }
+      $("export").onclick = () =>
+        download(
+          "biowzrd-table.csv",
+          "text/csv",
+          [cols, ...selection.map((row) => cols.map((k) => row[k]))]
+            .map((r) => r.map(csv).join(","))
+            .join("\r\n"),
+        );
+      $("save").onclick = () =>
+        download("biowzrd-report.json", "application/json", JSON.stringify(report, null, 2));
+      $("print").onclick = () => window.print();
+      $("metric").onchange = plot;
+      $("filter").oninput = filter;
+      $("prev").onclick = () => {
+        page--;
+        draw();
+      };
+      $("next").onclick = () => {
+        page++;
+        draw();
+      };
+      $("demo").onclick = () =>
+        render({
+          ...counts(example),
+          schema_version: 1,
+          source: "Six synthetic samples · Open data to analyze your own files",
+          example: true,
+        });
+      $("open").onclick = () => {
+        $("picker").showModal();
+        $("error").textContent = "";
+      };
+      $("close").onclick = () => $("picker").close();
+      $("mode").onchange = () => {
+        const mode = $("mode").value;
+        $("hint").textContent = {
+          counts:
+            "CSV or TSV. Put feature IDs in the first column and one sample per remaining column. Use whole counts.",
+          audit: "CSV or TSV with a header and one record per row.",
+          fastq: "A single four-line .fq or .fastq file. Phred+33 qualities.",
+          report: "Open report.json from a previous browser or command-line analysis.",
+        }[mode];
+        $("template").hidden = !["counts", "audit"].includes(mode);
+        $("error").textContent = "";
+      };
+      $("mode").onchange();
+      $("template").onclick = () =>
+        download(
+          "example.csv",
+          "text/csv",
+          $("mode").value === "audit" ? "Run,Group,Site\nRUN01,A,North\nRUN02,B,\n" : example,
+        );
+      async function readFile(file) {
+        const limit = 25 * 1024 * 1024;
+        if (!file.size || file.size > limit) throw Error("Choose a nonempty file up to 25 MiB.");
+        let stream = file.stream();
+        if (/\.gz$/i.test(file.name)) stream = stream.pipeThrough(new DecompressionStream("gzip"));
+        const reader = stream.getReader(),
+          decoder = new TextDecoder("utf-8", { fatal: true });
+        let size = 0,
+          parts = [];
+        while (true) {
+          let { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > limit) {
+            await reader.cancel();
+            throw Error("Expanded data exceeds 25 MiB. Use the CLI.");
+          }
+          parts.push(decoder.decode(value, { stream: true }));
+        }
+        return parts.join("") + decoder.decode();
+      }
+      $("form").onsubmit = async (e) => {
+        e.preventDefault();
+        const file = $("file").files[0],
+          mode = $("mode").value;
+        $("submit").disabled = true;
+        $("error").textContent = "";
+        try {
+          const text = await readFile(file);
+          const result =
+            mode === "report"
+              ? JSON.parse(text)
+              : { ...{ counts, audit, fastq }[mode](text), schema_version: 1, source: file.name };
+          render(result);
+          $("picker").close();
+        } catch (err) {
+          $("error").textContent = err.message;
+        } finally {
+          $("submit").disabled = false;
+        }
+      };
+      if (embedded) render(embedded);
+      else $("demo").click();
+    </script>
+  </body>
+</html>

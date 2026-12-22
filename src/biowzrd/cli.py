@@ -10,7 +10,17 @@ import zlib
 from http.client import HTTPException
 from pathlib import Path
 
-from . import __version__, archives, reads, tables, tools
+from . import (
+    __version__,
+    archives,
+    automation,
+    inspectors,
+    matrix,
+    reads,
+    reports,
+    tables,
+    tools,
+)
 
 
 def positive(value):
@@ -21,12 +31,15 @@ def positive(value):
 
 
 def parser():
-    p = argparse.ArgumentParser(
+    p = automation.Parser(
         prog="biowzrd",
-        description="Public sequencing data, read integrity and metadata tools.",
-        epilog="Start with biowzrd demo. Run biowzrd COMMAND --help for examples and options.",
+        description="Discover studies, check sequencing files and analyze count matrices.",
+        epilog="Try biowzrd demo, export the browser app with biowzrd studio -o app.html, or use biowzrd schema for automation.",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument(
+        "--json", action="store_true", help="Versioned JSON results and errors for automation"
+    )
     sub = p.add_subparsers(required=True, dest="command", metavar="COMMAND")
 
     def cmd(name, desc, example=""):
@@ -171,6 +184,113 @@ def parser():
     c.add_argument("--model", required=True, help="Local model directory")
     c.add_argument("--batch-size", type=positive, default=16)
     out(c)
+    c = cmd(
+        "discover",
+        "Search NCBI GEO series or SRA experiment metadata.",
+        "geo human adipose RNA --limit 5 -o series.tsv",
+    )
+    c.add_argument("source", choices=["geo", "sra"])
+    c.add_argument("terms", nargs="+", help="Public metadata search terms")
+    c.add_argument("--limit", type=positive, default=20)
+    out(c)
+    c = cmd(
+        "combine", "Join per-sample count files from a Sample,Path table.", "files.csv -o counts.tsv"
+    )
+    c.add_argument("manifest", type=Path)
+    c.add_argument("--feature", default="feature")
+    c.add_argument("--value", default="count")
+    c.add_argument("--fill-zero", action="store_true", help="Treat features absent from a file as zero")
+    out(c)
+    c = cmd("fastp-report", "Compare fastp summaries across a directory tree.", "qc -o filtering")
+    c.add_argument("directory", type=Path)
+    out(c)
+    c = cmd(
+        "studio",
+        "Export the standalone browser workbench. Open the HTML file locally.",
+        "-o biowzrd.html",
+    )
+    out(c)
+    c = cmd(
+        "search",
+        "Find ENA studies by title or list runs in a project.",
+        "gut microbiome --limit 10 -o studies.tsv",
+    )
+    c.add_argument("terms", nargs="*", help="Title words, all required")
+    c.add_argument("--project", help="Project or secondary study accession")
+    c.add_argument("--platform", help="Instrument platform, e.g. ILLUMINA")
+    c.add_argument("--layout", choices=["SINGLE", "PAIRED"])
+    c.add_argument("--strategy", help="Library strategy, e.g. RNA-Seq")
+    c.add_argument("--limit", type=positive, default=25)
+    out(c)
+    c = cmd(
+        "inspect",
+        "Summarize a FASTA, FASTQ, VCF, SAM, BED, GFF, GTF or delimited table.",
+        "reference.fa.gz",
+    )
+    c.add_argument("path", type=Path)
+    c.add_argument("--format", choices=sorted(set(inspectors.FORMATS.values())))
+    c = cmd(
+        "study",
+        "Check a read directory and build a portable study report.",
+        "reads --samples samples.csv -o report",
+    )
+    c.add_argument("directory", type=Path)
+    c.add_argument("--samples", type=Path, help="Optional sample sheet with exactly one row per run")
+    c.add_argument("--key", default="Run")
+    c.add_argument(
+        "--hash-inputs", action="store_true", help="Also compute SHA-256 over each input file"
+    )
+    out(c)
+    c = cmd(
+        "audit",
+        "Profile missing fields, numeric values and duplicate identifiers.",
+        "samples.csv --key Run -o audit",
+    )
+    c.add_argument("table", type=Path)
+    c.add_argument("--key", help="Column whose values should be unique")
+    out(c)
+    c = cmd(
+        "counts",
+        "Summarize feature-by-sample count matrices and diversity.",
+        "counts.tsv --distances -o analysis",
+    )
+    c.add_argument("path", type=Path)
+    c.add_argument(
+        "--min-samples",
+        type=positive,
+        default=1,
+        help="Features must be nonzero in at least this many samples",
+    )
+    c.add_argument(
+        "--distances",
+        action="store_true",
+        help="Compute pairwise Bray-Curtis and Jaccard dissimilarities",
+    )
+    c.add_argument(
+        "--pseudocount",
+        type=float,
+        help="Explicit positive value to enable centered log ratios and optional Aitchison distances",
+    )
+    c.add_argument("--metadata", type=Path)
+    c.add_argument("--group", help="Column for descriptive group summaries")
+    c.add_argument("--key", default="Sample", help="Metadata sample ID column")
+    c.add_argument("--pca", action="store_true", help="Run PCA on fractions or CLR with NumPy")
+    out(c)
+    c = cmd("verify", "Check completed report files against saved SHA-256 values.", "report")
+    c.add_argument("directory", type=Path)
+    c = cmd("schema", "Print JSON tool definitions for automation.", "counts")
+    c.add_argument("tool", nargs="?")
+    c = cmd(
+        "request", "Read one JSON tool call or an array of calls. Defaults to stdin.", "jobs.json --plan"
+    )
+    c.add_argument("path", nargs="?", default="-")
+    c.add_argument(
+        "--allow-transfer", action="store_true", help="Permit explicit HMP and ENA read downloads"
+    )
+    c.add_argument(
+        "--plan", action="store_true", help="Validate argument types without running any tools"
+    )
+    c.add_argument("--keep-going", action="store_true", help="Continue after runtime failures")
     return p
 
 
@@ -180,6 +300,14 @@ def demo(folder):
             with gzip.open(root / f"RUN01_R{mate}.fastq.gz", "wt") as f:
                 f.write(f"@a/{mate}\nACGT\n+\nIIII\n@b/{mate}\nTTAA\n+\nIIII\n")
         tables.write_rows(root / "samples.csv", [dict(Run="RUN01", Study="Example", Group="A")])
+        tables.write_rows(
+            root / "counts.tsv",
+            [
+                {"feature": "A", "S1": 8, "S2": 2, "S3": 5},
+                {"feature": "B", "S1": 2, "S2": 8, "S3": 5},
+                {"feature": "C", "S1": 0, "S2": 1, "S3": 3},
+            ],
+        )
         tables.write_rows(root / "inventory.tsv", reads.inspect_directory(root))
         tables.join_metadata(root / "inventory.tsv", root / "samples.csv", root / "merged.tsv")
         row = next(tables.rows(root / "merged.tsv"))
@@ -190,6 +318,42 @@ def demo(folder):
 
 def dispatch(a):
     cmd = a.command
+    if cmd == "discover":
+        count = tables.write_rows(a.output, archives.discover(a.source, a.terms, a.limit))
+        return {"rows": count, "output": str(a.output), "limit_reached": count == a.limit}
+    if cmd == "combine":
+        return matrix.combine(a.manifest, a.output, a.feature, a.value, a.fill_zero)
+    if cmd == "fastp-report":
+        return reports.fastp_summary(a.directory, a.output)
+    if cmd == "studio":
+        return reports.studio(a.output)
+    if cmd == "study":
+        return reports.study(a.directory, a.output, a.samples, a.key, a.hash_inputs)
+    if cmd == "audit":
+        return reports.audit(a.table, a.output, a.key)
+    if cmd == "verify":
+        return reports.verify(a.directory)
+    if cmd == "counts":
+        return matrix.analyze(
+            a.path,
+            a.output,
+            a.min_samples,
+            a.distances,
+            a.pseudocount,
+            a.metadata,
+            a.group,
+            a.key,
+            a.pca,
+        )
+    if cmd == "inspect":
+        return inspectors.inspect(a.path, a.format)
+    if cmd == "search":
+        count = tables.write_rows(
+            a.output, archives.search(a.terms, a.limit, a.project, a.platform, a.layout, a.strategy)
+        )
+        return {"rows": count, "output": str(a.output), "limit_reached": count == a.limit}
+    if cmd == "schema":
+        return automation.catalog(parser(), a.tool)
     if cmd == "demo":
         if a.output:
             return dict(demo(a.output), directory=str(a.output))
@@ -264,17 +428,26 @@ def dispatch(a):
     return {"rows": count, "output": str(a.output)}
 
 
-def main(argv=None):
-    args = parser().parse_args(argv)
+def run_one(args):
+    command = args.command
     try:
         result = dispatch(args)
+        if result.get("missing"):
+            return 1, {
+                "code": "missing_runs",
+                "message": "Some expected runs are missing",
+                "details": result,
+            }
+        return 0, result
     except ImportError as e:
-        extra = {"tree": "tree", "tokenize": "ml", "embed": "embeddings"}.get(args.command, "test")
-        print(
-            f"biowzrd: {e}. Install the [{extra}] extra from the same biowzrd distribution.",
-            file=sys.stderr,
+        extra = {"tree": "tree", "tokenize": "ml", "embed": "embeddings", "counts": "analysis"}.get(
+            command
         )
-        return 2
+        return 2, dict(
+            code="missing_dependency", message=f"{e}. Install the [{extra}] extra." if extra else str(e)
+        )
+    except automation.UsageError:
+        raise
     except (
         OSError,
         ValueError,
@@ -284,16 +457,76 @@ def main(argv=None):
         csv.Error,
         KeyError,
         HTTPException,
+        OverflowError,
     ) as e:
-        print(f"biowzrd {args.command}: {e}", file=sys.stderr)
-        return 1
+        code = (
+            "output_exists"
+            if isinstance(e, FileExistsError)
+            else "not_found"
+            if isinstance(e, FileNotFoundError)
+            else "invalid_data"
+            if isinstance(e, (ValueError, csv.Error, EOFError, zlib.error))
+            else "execution_failed"
+        )
+        return 1, dict(code=code, message=str(e))
+
+
+def envelope(command, status, data):
+    return {
+        "schema_version": 1,
+        "version": __version__,
+        "command": command,
+        "ok": status == 0,
+        "exit_code": status,
+        ("result" if not status else "error"): data,
+    }
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    structured = argv[:1] in (["--json"], ["request"])
+    command = None
+    root = parser()
+    try:
+        if argv[:1] == ["--json"] and any(x in ("--help", "-h", "--version") for x in argv):
+            spec = automation.catalog(root) if "--version" not in argv else {"version": __version__}
+            print(json.dumps(envelope("schema", 0, spec)))
+            return 0
+        args = root.parse_args(argv)
+        command = args.command
+        if command == "request":
+            jobs = automation.load_jobs(args.path, root, args.allow_transfer)
+            items = []
+            status = 0
+            for job in jobs:
+                rc, data = (0, {"plan_only": True}) if args.plan else run_one(job)
+                items.append(envelope(job.command, rc, data))
+                status = max(status, rc)
+                if rc and not args.keep_going:
+                    break
+            result = {"items": items, "skipped": len(jobs) - len(items)}
+            if status:
+                result.update(code="job_failed", message="One or more calls failed")
+        else:
+            status, result = run_one(args)
+    except automation.UsageError as e:
+        status, result = 2, dict(code="invalid_arguments", message=str(e))
+    except (OSError, ValueError) as e:
+        status, result = 1, dict(code="invalid_request", message=str(e))
     except KeyboardInterrupt:
-        print("Interrupted.", file=sys.stderr)
-        return 130
-    print(json.dumps(result, ensure_ascii=False))
-    return 1 if result.get("missing") else 0
+        status, result = 130, dict(code="interrupted", message="Interrupted")
+    if structured:
+        print(json.dumps(envelope(command, status, result), allow_nan=False))
+    elif not status:
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    elif result["code"] == "missing_runs":
+        print(json.dumps(result["details"]))
+    else:
+        print(f"biowzrd {command or ''}: {result['message']}", file=sys.stderr)
+        if command is None:
+            print("Run biowzrd --help for commands.", file=sys.stderr)
+    return status
 
 
 def entrypoint():
-    """Return the same process status when invoked through zipapp."""
     raise SystemExit(main())
