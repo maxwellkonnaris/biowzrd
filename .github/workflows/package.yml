@@ -30,9 +30,11 @@ jobs:
           python -m zipapp staging -m biowzrd.cli:entrypoint -c -o dist/biowzrd.pyz
           cp README.md dist/
           mkdir -p dist/docs
-          cp docs/guide.md dist/docs/
+          cp docs/*.md docs/*.json dist/docs/
+          python dist/biowzrd.pyz studio -o dist/biowzrd.html
+          python dist/biowzrd.pyz schema > dist/tools.json
           cd dist
-          sha256sum *.whl *.tar.gz *.pyz > SHA256SUMS
+          sha256sum *.whl *.tar.gz *.pyz *.html tools.json > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: biowzrd
@@ -64,15 +66,20 @@ jobs:
       - name: Test the actual distributions without optional dependencies
         shell: bash
         run: |
-          python dist/biowzrd.pyz demo
+          python dist/biowzrd.pyz demo -o example
+          python dist/biowzrd.pyz counts example/counts.tsv --distances -o count-report
+          python dist/biowzrd.pyz verify count-report
+          python dist/biowzrd.pyz request dist/docs/jobs.json --plan
           python dist/biowzrd.pyz theme -o exported.R
           python -m pip install --no-deps dist/*.whl
-          biowzrd demo
+          biowzrd study example --samples example/samples.csv -o read-report
+          biowzrd verify read-report
+          biowzrd --json demo
           python -m biowzrd theme -o installed.R
           python -c "from pathlib import Path; assert Path('installed.R').read_bytes() == Path('exported.R').read_bytes()"
       - name: Test core, optional Python tools and legacy compatibility
         shell: bash
         run: |
           wheel=(dist/*.whl)
-          python -m pip install "${wheel[0]}[test]"
+          python -m pip install "${wheel[0]}[test,mcp,analysis]"
           python -m pytest -q -o pythonpath=.

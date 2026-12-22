@@ -1,10 +1,21 @@
 # biowzrd
 
-Check sequencing files, connect them to public metadata and prepare an analysis-ready sample table from one command line.
+Find public studies, check sequencing files and analyze feature counts locally. Use the offline browser app, the command line, Python or an AI client.
 
-**0.2.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.3.0rc1** · Python 3.10+ · GPL-3.0-only
 
-## Try it in under a minute
+## Start here
+
+| I want to… | First step |
+| --- | --- |
+| Open data without installing software | Download [studio.html](src/biowzrd/studio.html) using **Download raw file** on GitHub. Open the saved file in a modern browser, then choose **Open data**. |
+| Process a full study | Run the [local study example](docs/analysis.md) with Python 3.10 or newer. |
+| Search public sequencing archives | Find ENA studies by title or search NCBI GEO and SRA. See [discovery examples](docs/analysis.md#discovery). |
+| Connect a script or AI client | Use the [JSON catalog, batch examples and optional MCP setup](docs/automation.md). |
+
+The standalone browser app includes an interactive example, metadata audit, a single-file FASTQ check, feature-count summaries, row filtering, charts and export. Browser inputs stay local. It accepts UTF-8 CSV, TSV, FASTQ and biowzrd report JSON up to 25 MiB, including gzip files after expansion. Use the CLI for paired reads, large inputs, study searches and advanced analysis.
+
+## Try the Python app
 
 Download the **biowzrd** artifact from a successful [Package and test run](https://github.com/maxwellkonnaris/biowzrd/actions/workflows/package.yml), unzip it and open a terminal in the extracted folder. GitHub may require sign-in for workflow downloads. The single-file app uses the Python standard library for its core commands.
 
@@ -12,14 +23,14 @@ Download the **biowzrd** artifact from a successful [Package and test run](https
 python biowzrd.pyz demo -o example
 ~~~
 
-On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The demo generates two tiny synthetic FASTQ files, checks every record and joins the results to a sample sheet. Open **example/merged.tsv** in a spreadsheet. Expect one run, four reads across two files, 16 bases and one matched study. Run without **-o example** to leave no files behind.
+On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The demo generates two tiny synthetic FASTQ files and a separate example count matrix. It checks every read and joins the results to a sample sheet. Open **example/merged.tsv** in a spreadsheet. Expect one run, four reads across two files, 16 bases and one matched study. Run without **-o example** to leave no files behind.
 
 ## Install the command
 
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.2.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.3.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~
@@ -63,7 +74,13 @@ Use **biowzrd COMMAND --help** for arguments. Commands return JSON on success an
 
 | Task | Commands | Requirements |
 | --- | --- | --- |
+| Open the offline workbench | studio or the included biowzrd.html | Modern browser |
 | Try the suite and inspect dependencies | demo, doctor | Python |
+| Discover studies and runs | search, discover | Internet access |
+| Inspect local sequence, alignment, variant and interval files | inspect | Python |
+| Create and verify study reports | study, audit, fastp-report, verify | Python |
+| Combine count files, summarize diversity and compare samples | combine, counts | Python, NumPy for optional PCA |
+| Integrate with automation | schema, request, biowzrd-mcp | Python, optional MCP extra |
 | Validate reads and compare expected runs | validate, inventory, check | Python |
 | Link sample, project and run records | merge, manifest, prepare | Python |
 | Look up runs, papers, surveys and identifiers | runs, pubmed, mgnify, mgrast, kegg | Internet access |
@@ -78,7 +95,7 @@ See the [usage and migration guide](docs/guide.md) for file formats, tool setup,
 ## Development
 
 ~~~sh
-python -m pip install -e ".[test]" build
+python -m pip install -e ".[test,analysis,mcp]" build
 python -m pytest -q
 python -m build
 ~~~

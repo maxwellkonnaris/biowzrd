@@ -1,0 +1,7 @@
+[
+  {"command":"demo","arguments":{"output":"demo-data"}},
+  {"command":"study","arguments":{"directory":"demo-data","samples":"demo-data/samples.csv","hash_inputs":true,"output":"read-results"}},
+  {"command":"counts","arguments":{"path":"demo-data/counts.tsv","distances":true,"output":"count-results"}},
+  {"command":"verify","arguments":{"directory":"read-results"}},
+  {"command":"verify","arguments":{"directory":"count-results"}}
+]
