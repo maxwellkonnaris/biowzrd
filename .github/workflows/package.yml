@@ -1,0 +1,76 @@
+name: Package and test
+on:
+  push:
+    branches: [main, feature/biowzrd-suite]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build twine ruff
+      - run: ruff check --isolated --select E9,F821 . && ruff check --isolated --select F,I src tests
+      - run: for f in */*.sh; do bash -n "$f" || exit 1; done
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - run: |
+          python -m zipfile -e dist/*.whl staging
+          python -m zipapp staging -m biowzrd.cli:entrypoint -c -o dist/biowzrd.pyz
+          cp README.md dist/
+          mkdir -p dist/docs
+          cp docs/guide.md dist/docs/
+          cd dist
+          sha256sum *.whl *.tar.gz *.pyz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biowzrd
+          path: dist/
+          if-no-files-found: error
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: biowzrd
+          path: dist
+      - name: Test the actual distributions without optional dependencies
+        shell: bash
+        run: |
+          python dist/biowzrd.pyz demo
+          python dist/biowzrd.pyz theme -o exported.R
+          python -m pip install --no-deps dist/*.whl
+          biowzrd demo
+          python -m biowzrd theme -o installed.R
+          python -c "from pathlib import Path; assert Path('installed.R').read_bytes() == Path('exported.R').read_bytes()"
+      - name: Test core, optional Python tools and legacy compatibility
+        shell: bash
+        run: |
+          wheel=(dist/*.whl)
+          python -m pip install "${wheel[0]}[test]"
+          python -m pytest -q -o pythonpath=.
