@@ -154,3 +154,34 @@ def test_legacy_validator(tmp_path):
     check = subprocess.run([sys.executable, str(script), str(tmp_path)], capture_output=True)
     assert check.returncode == 1 and b"MD5 mismatch" in check.stderr
     assert p.read_bytes() == before
+
+
+def test_legacy_scratch_and_run_boundaries(tmp_path):
+    pytest.importorskip("fcntl")
+    repo = Path(__file__).resolve().parents[1]
+    if not (repo / "downloadingfiles").is_dir():
+        pytest.skip("source checkout only")
+    from downloadingfiles import download_fastq as single
+    from downloadingfiles import download_fastq_2 as batch
+
+    p = tmp_path / "SRR1_1.fastq.gz"
+    p.write_bytes(b"sample")
+    other = tmp_path / "SRR10.fastq.gz"
+    other.write_bytes(b"unrelated")
+    for mod in (single, batch):
+        assert mod.accession_files(tmp_path, "SRR1", ".fastq.gz") == [str(p)]
+    batch.remove_file_safely(p, tmp_path / "log", tmp_path / "lock")
+    (backup,) = tmp_path.glob(".biowzrd-preserved-*/SRR1_1.fastq.gz")
+    assert backup.read_bytes() == b"sample"
+    result = subprocess.run(
+        [sys.executable, batch.__file__, "--tmp-dir", str(tmp_path), "--accessions-file", "missing"],
+        cwd=tmp_path,
+        capture_output=True,
+    )
+    assert result.returncode != 0 and other.read_bytes() == b"unrelated"
+    dry = subprocess.run(
+        [sys.executable, single.__file__, "--accession", "SRR1", "--dry-run"],
+        cwd=tmp_path,
+        capture_output=True,
+    )
+    assert dry.returncode == 0 and b"Would retrieve" in dry.stdout

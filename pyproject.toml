@@ -24,7 +24,7 @@ biowzrd = "biowzrd.cli:main"
 tree = ["biopython>=1.81"]
 ml = ["tokenizers>=0.15,<1", "biopython>=1.81"]
 embeddings = ["sentence-transformers>=3"]
-test = ["pytest>=8", "biopython>=1.81", "tokenizers>=0.15,<1", "pandas>=2", "tqdm>=4.65"]
+test = ["pytest>=8", "biopython>=1.81", "tokenizers>=0.15,<1", "pandas>=2", "tqdm>=4.65", "psutil>=5", "tenacity>=8"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/biowzrd"]

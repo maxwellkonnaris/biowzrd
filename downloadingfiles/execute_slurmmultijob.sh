@@ -287,6 +287,7 @@ release_token() {
 # cleanup_successful_jobs function
 ########################################
 cleanup_successful_jobs() {
+  [[ "${CLEAN_SUCCESSFUL_JOBS:-0}" == 1 ]] || return 0
   (
     flock -n 9 || return 0
     
