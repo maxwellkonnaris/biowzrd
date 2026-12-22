@@ -4,8 +4,8 @@ import csv
 import pytest
 from pathlib import Path
 
-# adjust this import to your actual script name
-import generate_16s_counts as p16
+pytest.importorskip("fcntl")
+from microbiomecounts import counts_16s as p16
 
 def make_csv(tmp_path, header, rows, delim=","):
     f = tmp_path / "input.csv"

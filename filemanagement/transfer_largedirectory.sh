@@ -7,7 +7,6 @@
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
-#SBATCH --mail-user=mak6930@psu.edu
 #SBATCH --mail-type=ALL
 
 ################################################################################
@@ -26,8 +25,8 @@
 set -euo pipefail  # strict mode: exit on error, no unset vars, pipeline errors fail
 
 # --------------------- Defaults & Usage --------------------
-DEFAULT_SRC_DIR="/storage/home/mak6930/scratch/mlscale/fastq_data"
-DEFAULT_DEST_DIR="/storage/home/mak6930/silvermanlab/mlscale/fastq_data"
+DEFAULT_SRC_DIR="${SRC_DIR:-}"
+DEFAULT_DEST_DIR="${DEST_DIR:-}"
 
 usage() {
   cat <<EOF
@@ -61,8 +60,8 @@ done
 shift $((OPTIND - 1))
 
 # ---------------------- Validate Paths ----------------------
-if [[ ! -d "$SRC_DIR" ]]; then
-  echo "ERROR: Source directory does not exist: $SRC_DIR"
+if [[ -z "$DEST_DIR" || ! -d "$SRC_DIR" ]]; then
+  echo "Supply an existing source (-s) and destination (-d)"
   exit 1
 fi
 

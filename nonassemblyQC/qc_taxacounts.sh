@@ -15,8 +15,8 @@ MAX_JOBS=20
 WORKDIR="$(pwd)"
 CHECKPOINT_FILE="${WORKDIR}/completed_qc.txt"
 METADATA_FILE="${WORKDIR}/sample_types.txt"
-INPUT_DIR="/storage/home/mak6930/scratch/all/fastq_data"
-OUTPUT_DIR="/storage/home/mak6930/scratch/all/qc"
+INPUT_DIR="${INPUT_DIR:-fastq_data}"
+OUTPUT_DIR="${OUTPUT_DIR:-qc}"
 DEBUG_LOG="${WORKDIR}/logs/debug.log"
 TOKEN_FILE="${WORKDIR}/.job_tokens"
 CHECKPOINT_LOCK_FILE="${WORKDIR}/checkpoint.lock"
@@ -155,7 +155,6 @@ while read -r SAMPLE; do
 #SBATCH --mem=${MEM_REQUIRED}
 #SBATCH --cpus-per-task=8
 #SBATCH --ntasks=1
-#SBATCH --account=one
 
 set -eo pipefail
 
@@ -210,6 +209,7 @@ fi
 flock -x "$CHECKPOINT_LOCK_FILE" -c "echo '$SAMPLE' >> '$CHECKPOINT_FILE'"
 EOT
 
+    : "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT before launching jobs}"
     sbatch "$JOB_SCRIPT"
     echo "Submitted $SAMPLE (${SAMPLE_TYPE}) with ${MEM_REQUIRED}"
 

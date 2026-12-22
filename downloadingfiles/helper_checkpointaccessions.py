@@ -1,23 +1,20 @@
-import os
 import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from biowzrd.reads import PATTERN, inventory
+from biowzrd.tables import output
 
 def extract_accession(filename):
-    # Extract accession by removing compression/FASTQ suffix
-    # and taking the base name (e.g., SRR123456.fastq.gz -> SRR123456)
-    if filename.endswith(('.fastq.gz', '.fq.gz')):
-        return filename.split('.')[0]
-    return None
+    match = PATTERN.fullmatch(filename)
+    return match.group(1) if match else None
 
 def create_accession_set(directory):
-    accessions = set()
-    for filename in os.listdir(directory):
-        accession = extract_accession(filename)
-        if accession:
-            accessions.add(accession)
-    return accessions
+    return {row["Accession"] for row in inventory(directory)}
 
 def save_checkpoint(accessions, output_file):
-    with open(output_file, 'w') as f:
+    with output(output_file) as f:
         for acc in sorted(accessions):
             f.write(f"{acc}\n")
 

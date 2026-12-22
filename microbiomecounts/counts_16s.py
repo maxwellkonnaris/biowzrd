@@ -51,7 +51,7 @@ import tempfile
 import shlex
 from typing import List, Dict, Optional, Tuple
 
-# Setup logging
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -71,6 +71,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 # SLURM-like configuration 
+def require_account():
+    account = os.getenv("SBATCH_ACCOUNT", "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", account):
+        raise SystemExit("Set SBATCH_ACCOUNT before requesting Slurm submission")
+    return account
+
+
 SLURM_CONFIG = {
     "job-name": "counts_16s",
     "output": "slurm_16s-%j.out",
@@ -80,8 +87,6 @@ SLURM_CONFIG = {
     "ntasks": 1,
     "cpus-per-task": 16,
     "mem": "64G",
-    "account": "open",
-    "mail-user": "mak6930@psu.edu",
 }
 
 def submit_slurm_job(dependency=None):
@@ -95,6 +100,7 @@ def submit_slurm_job(dependency=None):
     # Build command without --submit-slurm to avoid recursion
     cmd = [sys.executable] + [arg for arg in sys.argv if arg != "--submit-slurm"]
 
+    require_account()
     # Write temporary SLURM script
     with tempfile.NamedTemporaryFile("w", suffix=".slurm", delete=False) as sb:
         sb.write("#!/bin/bash\n")
@@ -103,13 +109,8 @@ def submit_slurm_job(dependency=None):
         if dependency:
             sb.write(f"#SBATCH --dependency=afterok:{dependency}\n")
         sb.write("\n")
-        sb.write("source ~/.bashrc\n")
-        active_env = os.environ.get("CONDA_DEFAULT_ENV") or os.environ.get("MAMBA_DEFAULT_ENV") or "dada2"  # Fallback to 'dada2'
-        if not active_env:
-            logger.error("Could not determine active micromamba environment")
-            sys.exit(1)
-        sb.write(f"micromamba activate {active_env}\n\n")
-        sb.write(" ".join(cmd) + "\n")
+        sb.write("\nset -euo pipefail\n")
+        sb.write(shlex.join(cmd) + "\n")
         script_path = sb.name
 
     # Submit the job
@@ -131,13 +132,14 @@ DEFAULT_DIR = "fastq_data/fastq_biologicaldata"
 OUTPUT_BASE = Path("dada2_16s")
 LOCK_DIR = Path("locks")
 FAILED_FILE = Path("failed_16s.log")
-RDP_DATABASE = "rdp_19_toGenus_trainset.fa.gz"
+RDP_DATABASE = os.getenv("RDP_DATABASE", "rdp_19_toGenus_trainset.fa.gz")
 
 # these must already be in df, or you’ll raise an error
 HARD_REQUIRED = ["Bioproject", "RunAccession", "SequencingType"]
 
 # these will be added if missing, with “Validated”→"0", fastq cols→""
 OPTIONAL_COLUMNS = ["Fastq1", "Fastq2", "Validated"]
+REQUIRED_COLUMNS_16S = HARD_REQUIRED + OPTIONAL_COLUMNS
 ZERO_DEFAULTS = {"Validated"}
 
 def ensure_required_columns(df: pd.DataFrame,
@@ -204,6 +206,7 @@ def parse_arguments():
                         help="Submit this script as a SLURM job and exit")
     parser.add_argument("--dependency", type=str, default=None,
                         help="SLURM job ID to wait for (afterok)")
+    parser.set_defaults(repair_fastqs=False)
     return parser.parse_args()
 
 def setup_environment():
@@ -235,75 +238,14 @@ def run_command(cmd: str, description: str, env_name: str = None) -> None:
         raise
 
 def validate_input_file(file_path: Path) -> str:
-    """
-    Validate & normalize CSV header; return delimiter.
-
-    1) Detects comma vs tab delimiter.
-    2) Reads header, normalizes each column name:
-       - all → lowercase, then capitalize first character
-       - columns starting with "run" → "Run" + capitalize(rest)
-       - columns starting with "sequencing" → "Sequencing" + capitalize(rest)
-    3) If header changed, rewrite the file with the normalized header.
-    4) Returns delimiter (',' or '\\t').
-
-    Args
-    ----
-    file_path : pathlib.Path
-        Path to the metadata CSV/TSV to validate.
-
-    Returns
-    -------
-    str
-        Delimiter string: either ',' or '\\t'.
-
-    Raises
-    ------
-    SystemExit
-        If no comma or tab can be found in the header.
-    """
-    text = file_path.read_text().splitlines()
-    if not text:
-        logger.error("Input file is empty")
-        sys.exit(1)
-
-    orig_header, *rest = text
-
-    # 1) detect delimiter
-    if ',' in orig_header:
-        delim = ','
-    elif '\t' in orig_header:
-        delim = '\t'
-    else:
-        logger.error("Could not detect delimiter; header has neither comma nor tab")
-        sys.exit(1)
-
-    # 2) split into column names & normalize
-    cols = [c.strip() for c in orig_header.split(delim)]
-
-    def normalize(col: str) -> str:
-        """lower → capitalize first char; special-cases run*/sequencing* prefixes."""
-        cl = col.lower().replace(' ', '')
-        if cl.startswith('run'):
-            # e.g. "runaccession" → "Run" + "accession".capitalize()
-            return 'Run' + cl[3:].capitalize()
-        if cl.startswith('sequencing'):
-            # e.g. "sequencingtype" → "Sequencing" + "type".capitalize()
-            return 'Sequencing' + cl[10:].capitalize()
-        # default: just Title-case
-        return cl.capitalize()
-
-    new_cols = [normalize(c) for c in cols]
-    new_header = delim.join(new_cols)
-
-    # 3) rewrite file if header changed
-    if new_header != orig_header:
-        logger.info(f"Normalizing header: {orig_header!r} → {new_header!r}")
-        with file_path.open('w', newline='') as f:
-            f.write(new_header + '\n')
-            f.write('\n'.join(rest))
-
-    # 4) return the delimiter so downstream code knows how to read the file
+    with Path(file_path).open(encoding="utf-8-sig", newline="") as stream:
+        first = stream.readline()
+    delim = "\t" if "\t" in first else ","
+    fields = next(csv.reader([first], delimiter=delim))
+    if len(set(fields)) != len(fields) or not set(HARD_REQUIRED).issubset(fields):
+        raise SystemExit(f"Expected unique columns including {HARD_REQUIRED}")
     return delim
+
 
 def check_rdp_database():
     """Verify RDP database exists."""
@@ -364,25 +306,14 @@ def generate_fastq_checksums(fastq_dir: Path, num_workers: int):
     logger.info(f"Checksums saved to {checksum_file}")
 
 def validate_fastq(fq: Path) -> bool:
-    """
-    Validate a FASTQ file.
-    Logs failures at INFO; successes at DEBUG.
-    """
-    logger.debug(f"[VAL] Checking {fq}")
-    if not fq.is_file():
-        logger.error(f"[VAL FAIL] {fq} does not exist")
-        return False
+    import zlib
+    from biowzrd.reads import summarize
     try:
-        with gzip.open(fq, "rt") as f:
-            lines = [f.readline().strip() for _ in range(4)]
-            if len(lines) < 4 or not lines[0].startswith("@") or not lines[2].startswith("+"):
-                logger.error(f"[VAL FAIL] {fq} → Invalid FASTQ structure")
-                return False
-    except (gzip.BadGzipFile, EOFError):
-        logger.error(f"[VAL FAIL] {fq} is not valid gzip")
+        summarize(fq)
+        return True
+    except (OSError, ValueError, EOFError, zlib.error):
         return False
-    logger.debug(f"[VAL PASS] {fq}")
-    return True
+
 
 def is_biological_fastq(fq: Path) -> bool:
     """Check if a FASTQ file contains biological sequences."""
@@ -476,20 +407,8 @@ def repair_fastq_if_needed(
 
 
 def validate_and_check(fq: Path, acc: str) -> Tuple[str, Optional[Path], Optional[str]]:
-    """
-    Validate a FASTQ file and determine biological validity.
-    Returns:
-      - acc (str): the accession string
-      - fq (Path or None): the Path if valid biological FASTQ, else None
-      - reason (str or None): None if valid, else "TECHNICAL" or "CORRUPT"
-    """
-    if validate_fastq(fq):
-        if is_biological_fastq(fq):
-            return acc, fq, None
-        else:
-            return acc, None, "TECHNICAL"
-    else:
-        return acc, None, "CORRUPT"
+    # Uniform read length alone does not identify technical reads.
+    return (acc, fq, None) if validate_fastq(fq) else (acc, None, "CORRUPT")
 
 def update_input_with_fastq_paths(
     input_file: Path,
@@ -573,7 +492,7 @@ def update_input_with_fastq_paths(
 
     # Fill in any missing values
     df["Fastq1"]    = df["Fastq1"   ].fillna("MISSING")
-    df["Fastq2"]    = df["Fastq2"   ].fillna("MISSING")
+    df["Fastq2"]    = df["Fastq2"   ].fillna("")
     df["Validated"] = df["Validated"].fillna("0")
 
     # And finally overwrite the CSV
@@ -646,9 +565,12 @@ def process_bioprojects(
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
     # Read input CSV to get paths
-    df = pd.read_csv(inputfile)
+    account = require_account()
+    df = pd.read_csv(inputfile, sep=validate_input_file(Path(inputfile)), dtype=str)
 
     for biop in bioprojects:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", biop):
+            raise SystemExit("Invalid project name")
         outdir = OUTPUT_BASE / biop
         outdir.mkdir(parents=True, exist_ok=True)
 
@@ -675,19 +597,16 @@ def process_bioprojects(
             mem = "256G"
             cpus = 16
             time = "48:00:00"
-            account = "one_sc_default" # HEY IF YOURE READING THIS CHANGE
             print(f"Bioproject {biop} has at least one FASTQ > 10 GB. Increasing resources: {cpus} CPUs, {mem}, {time}.")
         elif total_size_gb > 150:
             mem = "256G"
             cpus = "32"
             time = "48:00:00"
-            account = "one_sc_default" # HEY IF YOURE READING THIS CHANGE
             print(f"Bioproject {biop} has {num_files} FASTQ files totaling {total_size_gb:.1f} GB. Increasing resources: {cpus} CPUs, {mem}, {time}.")
         else:
             mem = "128G"
             cpus = 8
             time = "48:00:00"
-            account = "open" # HEY IF YOURE READING THIS CHANGE
         
         # write a temporary SLURM script
         with tempfile.NamedTemporaryFile("w", suffix=".slurm", delete=False) as sb:
@@ -704,51 +623,16 @@ def process_bioprojects(
                     continue
                 sb.write(f"#SBATCH --{key}={val}\n")
             sb.write("\n")
-            sb.write(
-                f"Rscript {Path.cwd()}/run_dada2.R "
-                f"{shlex.quote(biop)} {inputfile} {threads} {outdir}\n"
-            )
+            driver = Path(__file__).resolve().with_name("run_dada2.R")
+            sb.write("set -euo pipefail\n")
+            sb.write(shlex.join(["Rscript", "--vanilla", str(driver), biop, str(inputfile),
+                                 str(min(threads, cpus)), str(outdir), RDP_DATABASE]) + "\n")
 
         subprocess.run(["sbatch", sb.name], check=True)
 
     
 def main():
     args = parse_arguments()
-    import argparse
-    import csv
-    from datetime import datetime
-    import gzip
-    import logging
-    import os
-    import re
-    import shutil
-    import subprocess
-    import sys
-    import time
-    import fcntl
-    import tempfile
-    import shlex
-    from typing import List, Dict, Optional, Tuple
-    
-    # Setup logging
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-        handlers=[logging.StreamHandler(sys.stdout)]
-    )
-    logger = logging.getLogger(__name__)
-    
-    #try:
-    #    import fireducks.pandas as pd
-    #    logger.info("Using fireducks.pandas for faster multithreaded I/O")
-    #except ImportError:
-    import pandas as pd
-    logger.info("Falling back to pandas for single threaded I/O")
-        
-    from tqdm import tqdm
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    from pathlib import Path
-
     # Determine delimiter early (needed for submit-only)
     delim = validate_input_file(Path(args.input_file))
     os.environ["DELIM"] = delim
@@ -771,6 +655,9 @@ def main():
         submit_slurm_job(dependency=args.dependency)
         return
 
+    if not os.getenv("SLURM_JOB_ID"):
+        raise SystemExit("Use biowzrd counts-16s locally or explicitly supply --submit-slurm")
+    require_account()
     # Normal pipeline execution
     if args.debug:
         logger.setLevel(logging.DEBUG)
@@ -784,7 +671,10 @@ def main():
 
     # Setup
     setup_directories()
-    env_name = setup_environment()
+    target = OUTPUT_BASE / "16s_checkpoint.csv"
+    with open(args.input_file, "rb") as source, target.open("xb") as copy:
+        shutil.copyfileobj(source, copy)
+    args.input_file = str(target)
     os.environ["INPUT_FILE"] = args.input_file
     os.environ["FAILED_FILE"] = str(FAILED_FILE)
     os.environ["OUTPUT_BASE"] = str(OUTPUT_BASE)
@@ -809,7 +699,7 @@ def main():
 
     # Step 5: Submit per-BioProject jobs
     full_df = pd.read_csv(args.input_file, sep=delim, dtype=str)
-    full_df = full_df[full_df['Validated'] == '1']
+    full_df = full_df[(full_df['Validated'] == '1') & (full_df['SequencingType'] == '16S')]
     bioprojects = full_df["Bioproject"].unique().tolist()
     inputfile = OUTPUT_BASE / "16s_validated.csv"
     full_df.to_csv(inputfile, sep=delim, index=False)
@@ -817,5 +707,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-

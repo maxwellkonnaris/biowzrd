@@ -541,7 +541,7 @@ def check_and_sort_fastqs(args, n_threads_per_worker):
                     "--force"
                 ], f"[check_and_sort_fastqs] fasterq-dump failed for {acc}", args.debug_file, args.debug_lock)
 
-                compress_fastqs(acc, fastq_dir, args.debug_file, debug_lock)
+                compress_fastqs(acc, fastq_dir, args.debug_file, args.debug_lock)
 
                 gz_files = glob.glob(os.path.join(fastq_dir, f"{acc}*.fastq.gz"))
                 if gz_files and all(is_valid_gzip(gz) for gz in gz_files):

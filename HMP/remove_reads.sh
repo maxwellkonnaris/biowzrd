@@ -82,6 +82,7 @@ submit_job() {
     fi
 
     # Submit Slurm job and append logs
+    : "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT before launching jobs}"
     sbatch \
       --job-name=filter_job \
       --cpus-per-task=1 \

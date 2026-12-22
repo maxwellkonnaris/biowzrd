@@ -9,11 +9,18 @@ import pandas as pd
 import shlex
 from tqdm import tqdm
 
-# set up logging
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s [%(levelname)s] %(message)s",
                     handlers=[logging.StreamHandler(sys.stdout)])
 logger = logging.getLogger(__name__)
+
+def require_account():
+    account = os.getenv("SBATCH_ACCOUNT", "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", account):
+        raise SystemExit("Set SBATCH_ACCOUNT before requesting Slurm submission")
+    return account
+
 
 SLURM_CONFIG = {
     "job-name": "counts_meta",
@@ -24,8 +31,6 @@ SLURM_CONFIG = {
     "ntasks": 1,
     "cpus-per-task": 16,
     "mem": "256G",
-    "account": "open",
-    "mail-user": "mak6930@psu.edu",
 }
 
 # Default variables and directories
@@ -33,7 +38,7 @@ DEFAULT_DIR = "fastq_data/fastq_biologicaldata"
 OUTPUT_BASE = Path("metagenomics")
 LOCK_DIR = Path("locks")
 FAILED_FILE = Path("failed_meta.log")
-METAPHLAN_DB = "/storage/work/mak6930/applicationstorage/micromamba/envs/mpa/lib/python3.7/site-packages/metaphlan/metaphlan_databases"
+METAPHLAN_DB = os.getenv("METAPHLAN_DB")
 
 # these must already be in df, or you’ll raise an error
 HARD_REQUIRED = ["Bioproject", "RunAccession", "SequencingType"]
@@ -91,6 +96,9 @@ def submit_slurm(cmd: List[str], job_name: str, dependency: Optional[str] = None
     Submit the given command as a SLURM job named `job_name`.
     If `dependency` is provided, the job will wait for it to finish successfully.
     """
+    require_account()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_name):
+        raise SystemExit("Invalid job name")
     # Build a temporary sbatch script
     with tempfile.NamedTemporaryFile("w", suffix=".slurm", delete=False) as sb:
         sb.write("#!/bin/bash\n")
@@ -102,12 +110,8 @@ def submit_slurm(cmd: List[str], job_name: str, dependency: Optional[str] = None
         sb.write(f"#SBATCH --error=slurm_{job_name}-%j.err\n")
         if dependency:
             sb.write(f"#SBATCH --dependency=afterok:{dependency}\n")
-        sb.write("\nsource ~/.bashrc\n")
-        # Activate the current conda/micromamba environment
-        active_env = os.getenv("CONDA_DEFAULT_ENV") or os.getenv("MAMBA_DEFAULT_ENV") or "mpa"
-        sb.write(f"micromamba activate {active_env}\n\n")
-        # Write the actual command
-        sb.write(" ".join(shlex.quote(x) for x in cmd) + "\n")
+        sb.write("\nset -euo pipefail\n")
+        sb.write(shlex.join(cmd) + "\n")
         script_path = sb.name
 
     # Submit and clean up
@@ -182,9 +186,10 @@ def parse_arguments():
                         help="Submit this script as a SLURM job and exit")
     parser.add_argument("--dependency", type=str, default=None,
                         help="SLURM job ID to wait for (afterok)")
-    parser.add_argument("--debug", action="store_false",
+    parser.add_argument("--debug", action="store_true",
                         help="add logging verbose")
     parser.add_argument("--process-sample", action="store_true", help="Process a single sample")
+    parser.set_defaults(repair_fastqs=False)
     return parser.parse_args()
 
 def setup_environment():
@@ -227,39 +232,20 @@ def run_command(cmd: str, description: str, env_name: str = None) -> None:
         raise
 
 def validate_input_file(file_path: Path) -> str:
-    """Validate CSV header and determine delimiter."""
-    with file_path.open("r") as f:
-        first_line = f.readline().strip()
-    if first_line.startswith("Bioproject,RunAccession,SequencingType"):
-        return ","
-    if first_line.startswith("Bioproject\tRunAccession\tSequencingType"):
-        return "\t"
-    logger.error("Malformed header in input file")
-    sys.exit(1)
+    with Path(file_path).open(encoding="utf-8-sig", newline="") as stream:
+        first = stream.readline()
+    delim = "\t" if "\t" in first else ","
+    fields = next(csv.reader([first], delimiter=delim))
+    if len(set(fields)) != len(fields) or not set(HARD_REQUIRED).issubset(fields):
+        raise SystemExit(f"Expected unique columns including {HARD_REQUIRED}")
+    return delim
+
 
 def check_metaphlan_database() -> Path:
-    """Detect or install MetaPhlAn database with fallback."""
-    try:
-        result = subprocess.run(
-            ["python", "-c", "import metaphlan, pathlib; print(pathlib.Path(metaphlan.__file__).parent / 'metaphlan_databases')"],
-            capture_output=True, text=True, check=True
-        )
-        db_path = Path(result.stdout.strip())
-    except subprocess.CalledProcessError:
-        logger.debug(f"MetaPhlAn DB auto-detection failed; using fallback: {METAPHLAN_DB}")
-        db_path = Path(METAPHLAN_DB)
+    if not METAPHLAN_DB or not Path(METAPHLAN_DB).is_dir():
+        raise SystemExit("Set METAPHLAN_DB to the installed database directory")
+    return Path(METAPHLAN_DB).resolve()
 
-    if not db_path.is_dir():
-        logger.error(f"MetaPhlAn DB not found at {db_path}")
-        sys.exit(1)
-
-    if not list(db_path.glob("*.bt2l")):
-        logger.info("MetaPhlAn DB empty – installing...")
-        run_command(f"metaphlan --install --bowtie2db \"{db_path}\"", "Installing MetaPhlAn DB")
-    else:
-        logger.info(f"MetaPhlAn DB found at {db_path}")
-
-    return db_path
 
 def build_validated_set(input_file: Path, delim: str) -> List[str]:
     """
@@ -306,22 +292,14 @@ def generate_fastq_checksums(fastq_dir: Path, num_workers: int):
     logger.info(f"Checksums saved to {checksum_file}")
 
 def validate_fastq(fq: Path) -> bool:
-    """
-    Validate a FASTQ file.
-    Logs failures at INFO; successes at DEBUG.
-    """
-    if not fq.is_file():
-        logger.error(f"[VAL FAIL] {fq} does not exist")
-        return False
+    import zlib
+    from biowzrd.reads import summarize
     try:
-        with gzip.open(fq, "rt") as f:
-            lines = [f.readline().strip() for _ in range(4)]
-            if len(lines) < 4 or not lines[0].startswith("@") or not lines[2].startswith("+"):
-                logger.error(f"[VAL FAIL] {fq} → Invalid FASTQ structure")
-                return False
-    except (gzip.BadGzipFile, EOFError):
-        logger.error(f"[VAL FAIL] {fq} is not valid gzip")
-    return True
+        summarize(fq)
+        return True
+    except (OSError, ValueError, EOFError, zlib.error):
+        return False
+
 
 def is_biological_fastq(fq: Path) -> bool:
     """Check if a FASTQ file contains biological sequences."""
@@ -416,20 +394,8 @@ def repair_fastq_if_needed(
 
 
 def validate_and_check(fq: Path, acc: str) -> Tuple[str, Optional[Path], Optional[str]]:
-    """
-    Validate a FASTQ file and determine biological validity.
-    Returns:
-      - acc (str): the accession string
-      - fq (Path or None): the Path if valid biological FASTQ, else None
-      - reason (str or None): None if valid, else "TECHNICAL" or "CORRUPT"
-    """
-    if validate_fastq(fq):
-        if is_biological_fastq(fq):
-            return acc, fq, None
-        else:
-            return acc, None, "TECHNICAL"
-    else:
-        return acc, None, "CORRUPT"
+    # Uniform read length alone does not identify technical reads.
+    return (acc, fq, None) if validate_fastq(fq) else (acc, None, "CORRUPT")
 
 def _check_file_valid(path: Path, min_size: int = 100) -> bool:
     """Return True if file exists and is at least `min_size` bytes."""
@@ -1020,6 +986,8 @@ def main():
 
     # 2) Launcher mode: no --bioproject -> fire one job per BioProject
     if args.bioproject is None:
+        if not os.getenv("SLURM_JOB_ID"):
+            raise SystemExit("Select --bioproject for a local worker or request --submit-slurm")
         delim = validate_input_file(Path(args.input_file))
         bps = get_unique_bioprojects(Path(args.input_file), delim)
         logger.info(f"Launching {len(bps)} BioProjects as separate SLURM jobs")
@@ -1029,7 +997,7 @@ def main():
             if a != "--submit-slurm" and not a.startswith("--bioproject")
         ]
         for bp in bps:
-            cmd = base_cmd + ["--bioproject", bp, "--submit-slurm"]
+            cmd = base_cmd + ["--bioproject", bp]
             submit_slurm(cmd, job_name=f"{bp}_meta", dependency=args.dependency)
         return
 
@@ -1038,16 +1006,21 @@ def main():
         logger.setLevel(logging.DEBUG)
 
     setup_directories()
-    env_name = setup_environment()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.bioproject):
+        raise SystemExit("Invalid BioProject")
     delim = validate_input_file(Path(args.input_file))
+    target = OUTPUT_BASE / f"{args.bioproject}_checkpoint.csv"
+    with open(args.input_file, "rb") as source, target.open("xb") as copy:
+        shutil.copyfileobj(source, copy)
+    args.input_file = str(target)
     os.environ.update({
         "DELIM": delim,
         "INPUT_FILE": args.input_file,
         "FAILED_FILE": str(FAILED_FILE),
         "OUTPUT_BASE": str(OUTPUT_BASE),
     })
-    db = check_metaphlan_database()
-    os.environ["METAPHLAN_DB"] = str(db)
+    if args.mode != "motus":
+        os.environ["METAPHLAN_DB"] = str(check_metaphlan_database())
     fastq_dir = Path(args.fastq_dir).resolve()
 
     # 4) Pre-processing (checksums, repair, CSV updates)

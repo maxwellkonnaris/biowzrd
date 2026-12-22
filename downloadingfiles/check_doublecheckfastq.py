@@ -84,11 +84,7 @@ def main():
             compress_success = False
 
     if compress_success:
-        print(f"[Task {array_id}] Compression complete. Deleting {sra_path.name}")
-        try:
-            sra_path.unlink()
-        except Exception as e:
-            print(f"Could not delete {sra_path}: {e}")
+        print(f"[Task {array_id}] Compression complete. Preserved {sra_path.name}")
     else:
         print(f"[Task {array_id}] Compression failed. Keeping {sra_path.name} for inspection.")
 

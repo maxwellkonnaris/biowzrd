@@ -16,7 +16,8 @@ def prune_tree(tree, taxa_list):
     return tree
 
 def save_tree(tree, out_path):
-    tree.write(format=1, outfile=out_path)
+    with open(out_path, "x", encoding="utf8") as target:
+        target.write(tree.write(format=1) + "\n")
     print(f"Tree written to: {out_path}")
 
 def main(args):

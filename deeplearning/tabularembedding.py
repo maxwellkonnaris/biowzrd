@@ -156,7 +156,7 @@ def process_file(input_file, output_file, model_name, use_local, api_key, batch_
 
         # Save results with the correct format
         output_delimiter = "\t" if file_format == "tsv" else ","
-        df.to_csv(output_file, index=False, sep=output_delimiter)
+        df.to_csv(output_file, mode="x", index=False, sep=output_delimiter)
 
         print(f"✅ Embeddings saved to: {output_file}")
 
@@ -178,7 +178,12 @@ if __name__ == "__main__":
     parser.add_argument("--batch_size", type=int, default=16,
                         help="Batch size for API requests (default: 16). Reduce if hitting rate limits.")
 
+    parser.add_argument("--allow-upload", action="store_true", help="Send table values to the remote model provider")
     args = parser.parse_args()
+    if not args.use_local and not args.allow_upload:
+        parser.error("Choose --use_local or explicitly allow sending data with --allow-upload")
+    if os.path.lexists(args.output_file):
+        parser.error("Choose a new output file")
 
     if not os.path.exists(args.input_file):
         print(f"❌ Error: The file '{args.input_file}' does not exist.")

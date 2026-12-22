@@ -6,17 +6,18 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=1G
-#SBATCH --partition=low
 
+set -euo pipefail
 # Create logs directory if it doesn't exist
 mkdir -p logs
 
 # Check if this is the wrapper job (SLURM_ARRAY_TASK_ID is not set)
-if [ -z "$SLURM_ARRAY_TASK_ID" ]; then
+if [ -z "${SLURM_ARRAY_TASK_ID:-}" ]; then
     # Calculate total number of metagenome IDs in mgrastsamples.txt
     NUM_SAMPLES=$(wc -l < mgrastsamples.txt)
     echo "Submitting job array with ${NUM_SAMPLES} tasks (max 50 concurrently)."
     # Submit this script as a job array with --time=12:00:00 for each download job
+    : "${SBATCH_ACCOUNT:?Set SBATCH_ACCOUNT before launching jobs}"
     sbatch --time=00:30:00 --array=1-${NUM_SAMPLES}%50 "$0"
     exit 0
 fi
@@ -28,7 +29,7 @@ SAMPLES_FILE="mgrastsamples.txt"
 
 # Extract the metagenome ID corresponding to this task's array index.
 mgm_id=$(sed -n "${SLURM_ARRAY_TASK_ID}p" "$SAMPLES_FILE")
-if [ -z "$mgm_id" ]; then
+if [[ ! "$mgm_id" =~ ^mgm[0-9]+\.[0-9]+$ ]]; then
     echo "Error: No metagenome ID found for SLURM_ARRAY_TASK_ID=${SLURM_ARRAY_TASK_ID}"
     exit 1
 fi
@@ -43,12 +44,9 @@ fi
 echo "Downloading metagenome ID: ${mgm_id}"
 
 # Download the FASTA file and compress it on the fly.
-curl -k -L "https://api.mg-rast.org/download/${mgm_id}?file=299.1" | gzip > "$OUTPUT_FILE"
-
-if [ $? -eq 0 ]; then
-    echo "Download and compression complete for ${mgm_id}"
-else
-    echo "Download failed for ${mgm_id}"
-    exit 1
-fi
-
+temp=$(mktemp "./.mgrast.XXXXXXXX")
+trap 'rm -f -- "$temp"' EXIT
+curl -fsSL --retry 2 "https://api.mg-rast.org/download/${mgm_id}?file=299.1" | gzip > "$temp"
+gzip -t "$temp"
+ln "$temp" "$OUTPUT_FILE"
+echo "Download and compression complete for $mgm_id"
