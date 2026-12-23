@@ -15,7 +15,15 @@ biowzrd sensitivity --demo -o step-review
 biowzrd verify step-review
 ~~~
 
-Open **step-review/report.html**. Biowzrd automatically compares method averages, individual settings and matched samples. Select a step to inspect paired changes, a sample heatmap and downloadable tables. Use an amplicon FASTQ folder (up to 5,000 seeded fragments per sample by default) or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
+Open **step-review/report.html**. Start on Synthetic 2 and look under **What should I do?** Each step shows how often the change exceeded the noise for that combination of other settings. Inspect low-depth flags before interpreting the count. Biowzrd automatically compares method averages, individual settings and matched samples. Select a step to inspect paired changes, a sample heatmap and downloadable tables. Use an amplicon FASTQ folder (up to 5,000 seeded fragments per sample by default) or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
+
+## Try a public 16S dataset
+
+The [Atacama soil notebook](docs/atacama.ipynb) starts with the [QIIME 2 soil tutorial data](https://docs.qiime2.org/2024.10/tutorials/atacama-soils/) and compares independent and pooled DADA2 inference. It uses 1,500 forward reads per library, one library per site and six sites per transect. Run the notebook with this branch installed and Rscript, DADA2 and ALDEx3 available.
+
+In the local example, independent inference assigned 15,399 of 18,000 reads and pooled inference assigned 16,659. Pooling increased the mean number of detected features per sample from 71 to 234. Relative-abundance spread was 0.00249 against a split reference of 0.00863. This describes one fixed trimming and filtering configuration. Of 754 features in the ALDEx3 summaries, 453 were tested in both pipelines and none of those reached BH-adjusted p below 0.05. The remaining 301 had incomplete evidence.
+
+This check favors higher-coverage sites, uses the local DADA2 adapter and skips chimera removal. It cannot establish a transect effect or validate an external nf-core/ampliseq installation.
 
 ## Benchmark preprocessing
 
