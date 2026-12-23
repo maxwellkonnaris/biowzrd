@@ -1,8 +1,19 @@
 # biowzrd
 
-Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 49-tool catalog.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 50-tool catalog.
 
-**0.6.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.7.0rc1** · Python 3.10+ · GPL-3.0-only
+
+## Check what you downloaded
+
+Choose **Study quality → Open quality demo → Open report**. Select a sample to see its original measurements, source files, per-cycle quality and reasons for review. After a GEO or ENA download, choose **Review study quality** to check your own folder. No extra software is required for this audit.
+
+~~~sh
+python biowzrd.pyz quality --demo -o quality-example
+python biowzrd.pyz quality --directory study --manifest runs.tsv -o quality-report
+~~~
+
+[Study quality guide](docs/quality.md) covers digest verification, FastQC, fastp, STAR, featureCounts, MultiQC imports, matched comparisons, count profiles and quality gates. Expect a complete file inventory, an offline dashboard and machine-readable evidence. The audit never removes a sample.
 
 ## Start with a public study
 
@@ -12,7 +23,7 @@ Have your own files? Import GDC STAR counts, Salmon, kallisto or RSEM tables. Re
 
 ## Reproducible pipelines
 
-Choose from [26 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 30 external nf-core projects. It can check for updates weekly without changing saved analyses.
+Choose from [27 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 30 external nf-core projects. It can check for updates weekly without changing saved analyses.
 
 ~~~sh
 python biowzrd.pyz pipeline -o first-run
@@ -59,7 +70,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.6.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.7.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

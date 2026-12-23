@@ -225,58 +225,62 @@ def variants(path, output):
         )
 
 
+def fastqc_file(path):
+    rows = []
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected regular FastQC reports")
+    if path.suffix == ".zip":
+        try:
+            with zipfile.ZipFile(path) as archive:
+                matches = [m for m in archive.infolist() if m.filename.split("/")[-1] == "summary.txt"]
+                if len(matches) != 1 or matches[0].file_size > 1024**2:
+                    raise ValueError("Expected one FastQC summary under 1 MiB")
+                data = archive.read(matches[0])
+        except zipfile.BadZipFile as exc:
+            raise ValueError("Invalid FastQC zip") from exc
+    else:
+        with path.open("rb") as stream:
+            data = stream.read(1024**2 + 1)
+        if len(data) > 1024**2:
+            raise ValueError("FastQC summary exceeds 1 MiB")
+    counts = Counter()
+    names = set()
+    modules = set()
+    for row in csv.reader(io.StringIO(data.decode("utf-8-sig")), delimiter="\t"):
+        if (
+            len(row) != 3
+            or row[0] not in ("PASS", "WARN", "FAIL")
+            or not row[1]
+            or not row[2]
+            or row[1] in modules
+        ):
+            raise ValueError(f"Invalid FastQC summary in {path.name}")
+        status, module, name = row
+        names.add(name)
+        modules.add(module)
+        counts[status] += 1
+        rows.append(dict(report=path.name, file=name, module=module, status=status))
+    if len(names) != 1:
+        raise ValueError("Expected one sample per report")
+    stats = dict(
+        report=path.name,
+        file=names.pop(),
+        passed=counts["PASS"],
+        warnings=counts["WARN"],
+        failed=counts["FAIL"],
+    )
+    return stats, rows
+
+
 def fastqc(directory, output):
     rows = []
     samples = []
     for path in sorted(Path(directory).iterdir()):
         if not path.name.endswith(("_fastqc.zip", "summary.txt")):
             continue
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("Expected regular FastQC reports")
-        if path.suffix == ".zip":
-            try:
-                with zipfile.ZipFile(path) as archive:
-                    matches = [
-                        m for m in archive.infolist() if m.filename.split("/")[-1] == "summary.txt"
-                    ]
-                    if len(matches) != 1 or matches[0].file_size > 1024**2:
-                        raise ValueError("Expected one FastQC summary under 1 MiB")
-                    data = archive.read(matches[0])
-            except zipfile.BadZipFile as exc:
-                raise ValueError("Invalid FastQC zip") from exc
-        else:
-            with path.open("rb") as stream:
-                data = stream.read(1024**2 + 1)
-            if len(data) > 1024**2:
-                raise ValueError("FastQC summary exceeds 1 MiB")
-        counts = Counter()
-        names = set()
-        modules = set()
-        for row in csv.reader(io.StringIO(data.decode("utf-8-sig")), delimiter="\t"):
-            if (
-                len(row) != 3
-                or row[0] not in ("PASS", "WARN", "FAIL")
-                or not row[1]
-                or not row[2]
-                or row[1] in modules
-            ):
-                raise ValueError(f"Invalid FastQC summary in {path.name}")
-            status, module, name = row
-            names.add(name)
-            modules.add(module)
-            counts[status] += 1
-            rows.append(dict(report=path.name, file=name, module=module, status=status))
-        if len(names) != 1:
-            raise ValueError("Expected one sample per report")
-        samples.append(
-            dict(
-                report=path.name,
-                file=names.pop(),
-                passed=counts["PASS"],
-                warnings=counts["WARN"],
-                failed=counts["FAIL"],
-            )
-        )
+        sample, modules = fastqc_file(path)
+        samples.append(sample)
+        rows.extend(modules)
     if not samples:
         raise ValueError("No *_fastqc.zip or *summary.txt files")
     with tools.workdir(output) as root:

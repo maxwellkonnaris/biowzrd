@@ -12,6 +12,7 @@ from pathlib import Path
 from . import __version__, aldex, automation, reads, reports, tables, tools
 
 ALLOWED = {
+    "quality",
     "geo-import",
     "subset",
     "gdc",
@@ -65,6 +66,7 @@ def recipes(group="Group", case="B", control="A", pair=None, gamma=0.5, draws=20
             ),
         ],
         "metadata": [qc],
+        "quality": [step("quality", "audit", directory="inputs/dataset")],
         "read-quality": [
             qc,
             step(
@@ -363,7 +365,7 @@ def run(
                     step=i,
                     command=job.command,
                     result=job.output.name,
-                    status="complete",
+                    status=result["summary"]["status"] if job.command == "quality" else "complete",
                     started=stage_start,
                     finished=datetime.now(timezone.utc).isoformat(),
                     exit_code=code,
@@ -417,6 +419,10 @@ def run(
             "Each stage has its own outputs under steps/. Open its report for methods, warnings and full tables.",
             "Replay compares the recorded runtime, SHA-256 input identities and exact analytical files. Timestamped presentation files are verified separately. A match does not establish scientific validity.",
         ]
+        if any(j.command == "quality" for j in jobs):
+            notes.append(
+                "Read the quality stage status and open its report for sample-level findings. A completed run can contain data blockers."
+            )
         if any(j.command == "analyze" and j.case for j in jobs):
             notes.append(
                 "Only ALDEx3 was used for differential abundance. Check the contrast, gamma, design and R messages in the ALDEx3 stage."

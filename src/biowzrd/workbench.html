@@ -384,6 +384,7 @@
         .grid {
           grid-template-columns: 1fr;
         }
+        #qualityIntro .bar,
         #publicStart .bar,
         #example .bar {
           align-items: start;
@@ -485,6 +486,15 @@
             <button id="try">Run example →</button>
           </div>
         </section>
+        <section id="qualityIntro" hidden>
+          <div class="bar">
+            <div>
+              <h2>See how quality issues appear</h2>
+              <p>12 synthetic libraries · paired reads · count matrix · FastQC and fastp</p>
+            </div>
+            <button id="tryQuality">Open quality demo →</button>
+          </div>
+        </section>
         <section id="publicStart">
           <div class="bar">
             <div>
@@ -565,7 +575,7 @@
         timer,
         previewUrl;
       const groups = {
-        Workflows: "pipeline replay catalog",
+        Workflows: "quality pipeline replay catalog",
         "Public studies": "geo geo-import subset gdc quant",
         "Assay quality": "fastqc peaks methylation variants",
         Analysis: "analyze counts cells enrich featurecounts combine tree",
@@ -575,6 +585,7 @@
         "Models & utilities": "tokenize embed verify doctor theme studio demo",
       };
       const names = {
+        quality: "Study quality",
         geo: "Get GEO counts",
         "geo-import": "Import local GEO files",
         subset: "Select a cohort",
@@ -709,6 +720,7 @@
       }
       function choose(t, values = {}) {
         active = t;
+        $("qualityIntro").hidden = t.name !== "quality";
         $("weekly").hidden = t.name !== "catalog";
         inputs = {};
         $("rail").classList.remove("show");
@@ -763,7 +775,7 @@
             let v = values[k];
             if (k === "output" && v == null) {
               const dir =
-                "geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                "quality geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
                   .split(" ")
                   .includes(t.name);
               const ext =
@@ -786,6 +798,7 @@
             const files = {
               sensitivity: "counts.tsv and samples.tsv. Compares zero, chosen and double gamma",
               example: "Runs on synthetic data. No input folder is required.",
+              quality: "dataset/ with downloads, QC reports and optional counts.tsv and samples.tsv",
               "geo-study": "raw.tsv.gz and series.txt.gz from Get GEO counts",
               gdc: "star/ with unstranded STAR counts and samples.tsv with Sample and File",
               salmon: "salmon/ with quant.sf files named by sample and samples.tsv with Sample and File",
@@ -816,7 +829,8 @@
           inputs.recipe.onchange = display;
           display();
         }
-        $("submit").textContent = analysis ? "Run analysis →" : "Run tool →";
+        $("submit").textContent =
+          t.name === "quality" ? "Audit study →" : analysis ? "Run analysis →" : "Run tool →";
         if (t.name === "geo") {
           const label = () =>
             ($("submit").textContent = inputs.execute.checked
@@ -866,7 +880,7 @@
         jobs = await api("jobs");
         $("history").textContent = "Runs (" + jobs.length + ")";
         const busy = jobs[0]?.state === "running";
-        $("live").disabled = $("try").disabled = $("submit").disabled = busy;
+        $("tryQuality").disabled = $("live").disabled = $("try").disabled = $("submit").disabled = busy;
         if (busy) timer = setTimeout(poll, 650);
         const job = jobs.find((j) => j.id === chosen);
         if (job && job.command === active.name) show(job);
@@ -927,6 +941,22 @@
         const dir = j.request.arguments.output;
         if (j.result?.result?.plan_only && j.command === "geo") {
           follow("Prepare download →", "geo", { ...j.request.arguments, execute: true });
+        }
+        if (j.files?.includes("steps/audit/report.html"))
+          next.append(
+            button("Open quality dashboard →", async () => {
+              previewUrl = URL.createObjectURL(
+                new Blob([await get("steps/audit/report.html")], { type: "text/html" }),
+              );
+              $("report").src = previewUrl;
+              $("preview").showModal();
+            }),
+          );
+        if (j.files?.length && ["geo", "geo-import", "subset", "download"].includes(j.command)) {
+          follow("Review study quality →", "quality", {
+            directory: dir,
+            ...(j.command === "download" ? { manifest: j.request.arguments.manifest } : {}),
+          });
         }
         if (j.files?.includes("counts.tsv") && j.files.includes("samples.tsv")) {
           next.append(
@@ -1058,6 +1088,8 @@
         e.preventDefault();
         run(request());
       };
+      $("tryQuality").onclick = () =>
+        run({ command: "quality", arguments: { demo: true, output: "results/quality-demo-" + date() } });
       $("airway").onclick = () => {
         choose(
           catalog.find((t) => t.name === "geo"),

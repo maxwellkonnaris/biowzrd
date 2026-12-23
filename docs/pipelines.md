@@ -18,6 +18,7 @@ The following names are relative to **--inputs**. Use tab-delimited text with a 
 | --- | --- | --- |
 | example | Generated automatically | A complete offline check |
 | example-da | Generated automatically, requires ALDEx3 | Example contrast, group B relative to A |
+| quality | dataset/ containing downloaded files and optional QC reports | Replayable inventory and [quality dashboard](quality.md) under steps/audit/ |
 | metadata | samples.tsv | Missingness and ID audit |
 | read-quality | samples.tsv, reads/ | Matched FASTQ read metrics and file hashes |
 | fastp-summary | qc/ containing fastp JSON reports | Cross-run filtering summaries |

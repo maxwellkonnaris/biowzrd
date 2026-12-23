@@ -12,6 +12,8 @@ Check **ok** at both batch and item level. Use **result.report** for the interac
 
 ## Choose an interface
 
+For study quality, use **biowzrd schema quality**. A successful audit can report data blockers. Check **result.summary.status**, **blockers**, **reviews**, **matched**, **unverified** and **evaluated**. For an explicit stop condition, set **fail_on** to **blocker** or **review**. An exceeded threshold returns exit status 1 and **error.code** of **quality_gate**. The completed report is available under **error.details.report**. Consult the [quality guide](quality.md) for the full evidence tables and preview limits.
+
 Use **biowzrd schema** for the JSON catalog or **biowzrd schema counts** for one definition. The downloadable bundle includes the same catalog as **tools.json**. Each tool has a name, description, inputSchema and flags for possible network, file and external-tool use. Tool arguments use the schema's property names, including underscores. Do not infer arguments by parsing help text.
 
 For one shell command use **biowzrd --json inspect example/counts.tsv**. The result has **schema_version**, **version**, **command**, **ok**, **exit_code**, and either **result** or **error**. A nonzero exit can still have usable details, such as missing run IDs. Read the JSON even when the process fails. For machine use put **--json** before the command.
@@ -66,7 +68,7 @@ A GEO, ENA or HMP transfer requires both **execute** set to true and **--allow-t
 Install the optional Python adapter in a dedicated environment. In the extracted package folder run
 
 ~~~sh
-python -m pip install "biowzrd-0.6.0rc1-py3-none-any.whl[mcp]"
+python -m pip install "biowzrd-0.7.0rc1-py3-none-any.whl[mcp]"
 biowzrd-mcp --workspace /absolute/path/to/approved-data
 ~~~
 

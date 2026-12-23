@@ -13,7 +13,8 @@ from .tools import workdir
 
 
 def studio(destination, data=None):
-    template = files("biowzrd").joinpath("studio.html").read_text(encoding="utf8")
+    page = "quality.html" if data and data.get("kind") == "quality" else "studio.html"
+    template = files("biowzrd").joinpath(page).read_text(encoding="utf8")
     payload = (
         json.dumps(data, allow_nan=False, ensure_ascii=True)
         .replace("<", r"\u003c")
@@ -45,8 +46,9 @@ def save(root, kind, title, summary, sections, notes, options=None, *, previews=
         n = tables.write_rows(root / filename, records)
         preview = []
         with_rows = tables.rows(root / filename)
-        for item in islice(with_rows, 500):
-            if len(preview) * min(80, len(item)) >= 12000:
+        limit = 2500 if kind == "quality" else 500
+        for item in islice(with_rows, limit):
+            if len(preview) * min(80, len(item)) >= (60000 if kind == "quality" else 12000):
                 break
             preview.append(dict(islice(item.items(), 80)))
             column_count = len(item)
@@ -230,6 +232,33 @@ def audit_parts(table, key=None):
     )
 
 
+def fastp_file(path, root):
+    if path.stat().st_size > 64 * 1024**2:
+        raise ValueError(f"Report exceeds 64 MiB: {path}")
+    try:
+        summary = json.loads(path.read_text(encoding="utf-8-sig"))["summary"]
+        record = {"run": str(path.relative_to(root))}
+        for phase in ("before", "after"):
+            item = summary[phase + "_filtering"]
+            for field in ("total_reads", "total_bases", "q30_rate", "gc_content"):
+                v = item[field]
+                if field.startswith("total"):
+                    if type(v) is not int or v < 0:
+                        raise ValueError
+                elif type(v) not in (float, int) or not 0 <= v <= 1:
+                    raise ValueError
+                record[phase + "_" + field] = v
+        if (
+            record["before_total_reads"] < record["after_total_reads"]
+            or not record["before_total_reads"]
+        ):
+            raise ValueError
+        record["retained_fraction"] = record["after_total_reads"] / record["before_total_reads"]
+        return record
+    except (KeyError, TypeError, ValueError, RecursionError) as e:
+        raise ValueError(f"Invalid fastp summary: {path}") from e
+
+
 def fastp_summary(directory, output):
     root = Path(directory)
     metrics = []
@@ -238,30 +267,7 @@ def fastp_summary(directory, output):
             continue
         if (path.parent / "INCOMPLETE").exists():
             raise ValueError(f"Unfinished run at {path.parent}")
-        if path.stat().st_size > 64 * 1024**2:
-            raise ValueError(f"Report exceeds 64 MiB: {path}")
-        try:
-            summary = json.loads(path.read_text(encoding="utf-8-sig"))["summary"]
-            record = {"run": str(path.relative_to(root))}
-            for phase in ("before", "after"):
-                item = summary[phase + "_filtering"]
-                for field in ("total_reads", "total_bases", "q30_rate", "gc_content"):
-                    v = item[field]
-                    if field.startswith("total"):
-                        if type(v) is not int or v < 0:
-                            raise ValueError
-                    elif type(v) not in (float, int) or not 0 <= v <= 1:
-                        raise ValueError
-                    record[phase + "_" + field] = v
-            if (
-                record["before_total_reads"] < record["after_total_reads"]
-                or not record["before_total_reads"]
-            ):
-                raise ValueError
-            record["retained_fraction"] = record["after_total_reads"] / record["before_total_reads"]
-            metrics.append(record)
-        except (KeyError, TypeError, ValueError, RecursionError) as e:
-            raise ValueError(f"Invalid fastp summary: {path}") from e
+        metrics.append(fastp_file(path, root))
     if not metrics:
         raise ValueError("No fastp.json, *.fastp.json or *_report.json inputs found")
     before = sum(r["before_total_reads"] for r in metrics)

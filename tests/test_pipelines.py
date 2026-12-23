@@ -20,6 +20,8 @@ from biowzrd import (
 
 def fixture(root):
     root.mkdir()
+    (root / "dataset").mkdir()
+    (root / "dataset" / "counts.tsv").write_text("gene\tA\tB\nx\t1\t2\n")
     reads = root / "reads"
     reads.mkdir()
     counts, meta, _ = workflow.example(reads)

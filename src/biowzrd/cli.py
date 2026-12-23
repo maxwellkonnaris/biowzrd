@@ -21,6 +21,7 @@ from . import (
     matrix,
     pipelines,
     public,
+    quality,
     reads,
     registry,
     reports,
@@ -69,6 +70,48 @@ def parser():
     def threads(c):
         c.add_argument("-t", "--threads", type=positive, default=1, help="Worker threads (default: 1)")
 
+    c = cmd(
+        "quality",
+        "Audit a study folder, verify downloads and compare sample quality across tools. Save the report outside the input folder.",
+        "--directory study -o review",
+    )
+    c.add_argument(
+        "--directory", type=Path, help="Study folder scanned recursively. All files are hashed."
+    )
+    c.add_argument(
+        "--manifest",
+        type=Path,
+        help="ENA runs table, SHA256SUMS, checksums.json, sources.tsv or previous files.tsv",
+    )
+    c.add_argument(
+        "--metadata", type=Path, help="Optional sample sheet. Defaults to samples.tsv in the study."
+    )
+    c.add_argument(
+        "--counts", type=Path, help="Optional integer matrix. Defaults to counts.tsv in the study."
+    )
+    c.add_argument("--key", default="Sample", help="Sample ID column")
+    c.add_argument("--group", help="Compare within this metadata column, for example Batch")
+    c.add_argument("--batch", help="Optional batch column to check against the selected group")
+    c.add_argument(
+        "--similarity",
+        action="store_true",
+        help="Check count-profile similarity using Hellinger distance (up to 100 samples)",
+    )
+    c.add_argument(
+        "--min-q30", type=float, help="Optional minimum Q30 fraction from FASTQ, between 0 and 1"
+    )
+    c.add_argument(
+        "--min-retention", type=float, help="Optional minimum retained read fraction from fastp"
+    )
+    c.add_argument("--z-limit", type=float, default=3.5, help="Absolute robust z threshold for review")
+    c.add_argument(
+        "--fail-on",
+        choices=["never", "blocker", "review"],
+        default="never",
+        help="Return a failure status after saving the report",
+    )
+    c.add_argument("--demo", action="store_true", help="Generate a synthetic study with quality issues")
+    out(c)
     c = cmd(
         "catalog",
         "Explore built-in recipes and versioned external workflows. Only --online contacts nf-core.",
@@ -479,6 +522,7 @@ def demo(folder):
 def dispatch(a):
     cmd = a.command
     handlers = {
+        "quality": quality.quality,
         "geo": public.geo,
         "geo-import": public.geo_import,
         "subset": public.subset,
@@ -615,6 +659,12 @@ def run_one(args):
     command = args.command
     try:
         result = dispatch(args)
+        if result.get("gate_failed"):
+            return 1, dict(
+                code="quality_gate",
+                message=f"Quality threshold reached. Report saved to {result['report']}",
+                details=result,
+            )
         if result.get("missing"):
             return 1, {
                 "code": "missing_runs",

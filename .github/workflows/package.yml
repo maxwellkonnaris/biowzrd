@@ -75,6 +75,8 @@ jobs:
       - name: Test the actual distributions without optional dependencies
         shell: bash
         run: |
+          python dist/biowzrd.pyz quality --demo -o quality-test
+          python dist/biowzrd.pyz verify quality-test
           python dist/biowzrd.pyz pipeline -o workflow-test
           python dist/biowzrd.pyz replay workflow-test -o workflow-replay
           python dist/biowzrd.pyz catalog -o offline-library
@@ -123,6 +125,8 @@ jobs:
           wheel=(dist/*.whl)
           python -m pip install "${wheel[0]}[analysis,tree,ml]" "pyinstaller>=6.16,<7"
           python -m PyInstaller --onefile --name biowzrd --distpath native --collect-data biowzrd --collect-data Bio --hidden-import biowzrd.workbench src/biowzrd/__main__.py
+          native/biowzrd quality --demo -o native-quality
+          native/biowzrd verify native-quality
           native/biowzrd analyze --demo --pca -o native-example
           native/biowzrd verify native-example
           native/biowzrd catalog -o catalog
