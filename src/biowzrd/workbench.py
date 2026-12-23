@@ -43,7 +43,7 @@ def prepare(root, spec, allow_transfer=False):
         def resolve(item):
             path = local(root, item)
             if key != "output" and path.is_dir():
-                recursive = args.command in ("quality", "fastp-report", "embed", "profile")
+                recursive = args.command in ("quality", "compare", "fastp-report", "embed", "profile")
                 for child in path.rglob("*") if recursive else path.iterdir():
                     if (
                         child.is_symlink()
@@ -158,7 +158,7 @@ class Session:
             output = getattr(args, "output", None)
             if (not code or data.get("code") == "quality_gate") and output and not data.get("plan_only"):
                 if args.command == "get":
-                    if data["provider"] == "GEO":
+                    if data["provider"] == "GEO" and not data["summary"].get("metadata_only"):
                         paths["data/report.json"] = output / "data" / "report.json"
                     output = output / "quality"
                 paths_to_show = output.iterdir() if output.is_dir() else [output]

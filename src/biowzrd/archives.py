@@ -35,7 +35,7 @@ def fetch(address, params=None):
         time.sleep(2**attempt)
 
 
-def ena(accessions):
+def ena(accessions, *, full=False):
     seen = set()
     for accession in accessions:
         if not re.fullmatch(r"[A-Za-z]+[0-9]+", accession):
@@ -50,10 +50,15 @@ def ena(accessions):
         ]
         text = fetch(
             "https://www.ebi.ac.uk/ena/portal/api/filereport",
-            dict(accession=accession.upper(), result="read_run", fields=",".join(fields), format="tsv"),
+            dict(
+                accession=accession.upper(),
+                result="read_run",
+                fields="all" if full else ",".join(fields),
+                format="tsv",
+            ),
         )
         reader = csv.DictReader(io.StringIO(text), delimiter="\t")
-        if sorted(reader.fieldnames or []) != sorted(fields):
+        if not set(fields) <= set(reader.fieldnames or []):
             raise ValueError(f"Unexpected ENA response for {accession}")
         found = False
         for row in reader:
@@ -63,7 +68,7 @@ def ena(accessions):
             run = row["run_accession"]
             if run not in seen:
                 seen.add(run)
-                yield {k: row[k] for k in fields}
+                yield row if full else {k: row[k] for k in fields}
         if not found:
             raise ValueError(f"No public runs for {accession}")
 
@@ -235,7 +240,9 @@ def publications(pmids):
                 Title=record["title"],
                 Journal=record.get("source"),
                 Date=record.get("pubdate"),
-                DOI=next((x["value"] for x in record.get("articleids", []) if x["idtype"] == "doi"), ""),
+                DOI=next(
+                    (x["value"] for x in record.get("articleids", []) if x["idtype"] == "doi"), ""
+                ),
                 Link=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
             )
 

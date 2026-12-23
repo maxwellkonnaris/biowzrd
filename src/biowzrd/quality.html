@@ -463,8 +463,10 @@
         </div>
         <span id="status"></span>
       </div>
+      <section id="receipt" class="card" hidden></section>
       <div id="stats"></div>
       <p id="coverage"></p>
+      <!--EXPLORER-->
       <div id="plot" class="card">
         <div class="flex">
           <h2>Compare samples</h2>
@@ -515,7 +517,14 @@
       const report=/*REPORT*/null;
       const $ = (id) => document.getElementById(id),
         summary = report.summary,
-        settings = report.settings;
+        settings = report.settings,
+        comparing = report.kind === "compare";
+      document.title = report.title + " · biowzrd";
+      if (comparing) {
+        $("title").textContent = "Compare studies";
+        $("stats").style.display = "none";
+        $("plot").style.display = "none";
+      }
       function el(tag, text, cls) {
         const n = document.createElement(tag);
         if (text !== undefined) n.textContent = text;
@@ -531,6 +540,14 @@
         rows = (k) => sections.get(k)?.rows || [],
         samples = rows("samples");
       const note = {
+        studies: "Source quality reports were verified before combining samples. Repeated sample names in separate studies represent distinct rows.",
+        loadings: "Weights for the displayed components. PC directions are descriptive and depend on the input cohort.",
+        rna: "STAR junction rows, splice events and assignment totals are distinct measurements. RSeQC same means R1 or single reads agree with transcript orientation. No protocol is selected automatically.",
+        read_distributions: "Observed reads per bin by mate. Read GC and mean Phred are rounded to the nearest integer. Length is exact. Reads without any A/C/G/T are omitted from GC.",
+        archive_fields: "Public study and file annotations. Full source records are in archive.json. Linked records may not cover all archive holdings.",
+        downloads: "Downloaded files are present locally. Listed and linked files remain at the source. Planned GEO URLs have not been checked. See the Files tab for generated outputs and local digests.",
+        runs: "All run fields returned by ENA, including linked sample attributes when available. Use runs.tsv for the full width.",
+        annotations: "Source labels joined by exact ID. Repeated fields retain their order. Full values are in annotations.tsv.",
         fingerprints: "Picard comparisons with original group labels and log odds. Check expected relationships and coverage before inferring a sample swap.",
         controls: "Nonempty negative controls and specimens with counts, by batch. Only matched batches enter the comparison.",
         blanks: "Features detected in negative controls. Compare detection rates and denominators within each batch. A shared feature can have several explanations.",
@@ -549,6 +566,9 @@
         evidence: "Each measurement retains its source. MultiQC numeric columns keep the original units.",
       };
       const percent = new Set([
+        "annotated_fraction", "noncanonical_fraction", "strand_same", "strand_opposite", "strand_undetermined",
+        "same_among_determined", "star_first_share", "A", "C", "G", "T",
+        ...["r1","r2","se"].flatMap(k=>["gc","q30","q30_first10","q30_last10"].map(x=>k+"_"+x)),
         "q30",
         "q20",
         "freemix",
@@ -589,6 +609,15 @@
         bytes: "Bytes",
         sha256: "SHA-256",
         reads: "Reads",
+        rna:"Splicing & strand",
+        read_distributions:"Read distributions",
+        strand_same:"R1 / single same strand", strand_opposite:"R1 / single opposite strand",
+        star_first_share:"STAR first-strand count share",
+        annotated_fraction:"Annotated junctions (%)", noncanonical_fraction:"Noncanonical junctions (%)",
+        archive_fields: "Study metadata",
+        downloads: "Archive files",
+        annotations: "Sample metadata",
+        runs: "Run metadata",
         baselines: "Group comparisons",
         cycles: "Read cycles",
       };
@@ -610,14 +639,28 @@
               ? "good"
               : "";
       const badge = (x) => el("span", x, "badge " + tone(x));
+      if (summary.provider) {
+        const box = $("receipt");
+        box.hidden = false;
+        box.append(el("h2", summary.provider + " · " + summary.source),
+          el("p", summary.downloaded + " downloaded · " + summary.listed + " listed or planned · " +
+            summary.linked + " additional links · " + summary.annotated + " annotated IDs"),
+          el("p", rows("downloads").filter(r => r.status === "Downloaded").slice(0, 6)
+            .map(r => r.file + " (" + r.content + ")").join(" · ") || "No bulk files downloaded."),
+          btn("Inspect archive files", () => {openTab("downloads"); $("tabs").scrollIntoView();}, "link"));
+        if (summary.metadata_only) $("title").textContent = "Metadata inventory";
+        if (summary.annotated > summary.measured_samples && !summary.metadata_only)
+          box.append(el("p","Some source IDs have no matching measurements. Check Sample metadata for details."));
+        for (const warning of summary.metadata_warnings) box.append(el("p", warning, "warn"));
+      }
       $("stamp").textContent = "v" + report.version + "  ·  " + new Date(report.created).toLocaleString();
       $("context").textContent =
-        (settings.demo ? "Synthetic example · " : "") +
+        comparing ? summary.studies + " studies · " + fmt(summary.samples) + " sample rows" : (settings.demo ? "Synthetic example · " : "") +
         "Manifest: " +
         settings.manifest +
         "  ·  " +
         (settings.group ? "Grouped by " + settings.group : "All samples together");
-      $("status").replaceWith(Object.assign(badge(summary.status), { id: "status" }));
+      $("status").replaceWith(Object.assign(badge(summary.status || (summary.blockers ? "Blocked" : summary.reviews ? "Review" : "Compared")), { id: "status" }));
       const size = (n) => {
         let i = 0;
         while (n >= 1024 && i < 4) {
@@ -675,6 +718,10 @@
           $("coverage").append(" Highest " + label(k) + " " + val(k, peak) +
             (limit == null ? " (no limit set)." : " (limit " + val(k, limit) + ")."));
       }
+      if (!comparing && !summary.metadata_only) $("coverage").append(" Samples with splice evidence · " + summary.splice_samples + ". RSeQC orientation · " + summary.strand_samples + ". STAR strand counts · " + summary.strand_counts + ".");
+      if (summary.metadata_only) $("coverage").textContent = "Metadata inventory only. Read and sample quality have not been assessed.";
+      if (comparing) $("coverage").textContent = summary.blockers + " blockers · " + summary.reviews + " review flags across the input reports. " + report.notes[0];
+      showExplorer(report, label, val);
       for (const n of report.notes) $("notes").append(el("li", n));
       for (const [k, v] of Object.entries(settings))
         if (v != null) $("settings").append(el("p", label(k) + " · " + v, "meta"));
@@ -684,6 +731,17 @@
         const d = $("detail");
         d.replaceChildren();
         const record = bySample.get(sample);
+        const meta = rows("annotations").find(r=>r.sample===sample);
+        if (meta) {
+          const box = el("details");
+          box.append(el("summary", "Sample metadata · "+(meta.measurements||"Preview")));
+          for (const [k,v] of Object.entries(meta)) {
+            if (v && k.startsWith("field.")) {
+              const p = el("p");p.append(el("strong",k.slice(6)+" · "),document.createTextNode(v));box.append(p);
+            }
+          }
+          d.append(box);
+        }
         if (record) d.append(el("p", record.status + " · " + (record.group || "No group")));
         for (const f of rows("findings").filter((x) => x.sample === sample)) {
           const box = el("div", undefined, "item");
@@ -694,6 +752,28 @@
             el("p", f.action),
           );
           d.append(box);
+        }
+        const dist = rows("read_distributions").filter(r=>r.sample===sample);
+        if(dist.length && sections.get("read_distributions").total===rows("read_distributions").length) {
+          d.append(el("h3","Read distributions"));
+          const select = el("select"), panel = el("div");
+          for (const name of new Set(dist.map(r=>r.measure))) select.add(new Option(name,name));
+          select.onchange=()=>{
+            panel.replaceChildren();
+            const subset=dist.filter(r=>r.measure===select.value);
+            const lo=Math.min(...subset.map(r=>+r.bin)),hi=Math.max(...subset.map(r=>+r.bin));
+            const width=Math.max(1,Math.ceil((hi-lo+1)/64));
+            for (const mate of new Set(subset.map(r=>r.mate))) {
+              const counts=Array(Math.floor((hi-lo)/width)+1).fill(0);
+              for(const row of subset.filter(r=>r.mate===mate)) counts[Math.floor((+row.bin-lo)/width)]+=+row.reads;
+              const bars=el("div");bars.style.cssText="display:flex;align-items:end;height:72px;gap:1px;background:#f3f6f8";
+              const peak=Math.max(...counts);
+              counts.forEach((c,i)=>{const b=el("div");b.style.cssText="flex:1;background:"+(mate==="2"?"#ca792f":"#087f78")+";height:"+100*c/peak+"%";
+                b.title=(lo+i*width)+"–"+Math.min(hi,lo+(i+1)*width-1)+" · "+c+" reads";bars.append(b)});
+              panel.append(el("p",(mate==="SE"?"Single-end":"R"+mate)+" · "+lo+" – "+hi+" · peak "+peak+" reads"),bars);
+            }
+          };
+          select.onchange();d.append(select,panel);
         }
         const cycles = rows("cycles").filter((r) => r.sample === sample);
         if (cycles.length) {
@@ -810,8 +890,16 @@
       const tabs = new Map(),
         perPage = 40;
       for (const k of [
+        "studies",
         "findings",
         "samples",
+        "loadings",
+        "downloads",
+        "archive_fields",
+        "annotations",
+        "runs",
+        "rna",
+        "read_distributions",
         "files",
         "controls",
         "blanks",
@@ -826,7 +914,7 @@
         const b = btn(label(k), () => openTab(k));
         tabs.set(k, b);
         $("tabs").append(b);
-        b.hidden = !sections.has(k) && k !== "findings";
+        b.hidden = !sections.has(k) && (comparing || k !== "findings");
       }
       function openTab(k) {
         if (!tabs.has(k) || tabs.get(k).hidden) k = "findings";
@@ -892,12 +980,12 @@
             const v = r[k],
               td = el("td");
             td.title = v;
-            if ((k === "sample" || k === "other") && v) td.append(btn(v, () => detail(v), "link"));
+            if (!comparing && (k === "sample" || k === "other") && v) td.append(btn(v, () => detail(v), "link"));
             else if (["status", "integrity", "severity", "comparison"].includes(k)) td.append(badge(v));
             else if (
-              ["samples", "baselines", "cycles", "blanks"].includes(tab) &&
+              ["samples", "baselines", "cycles", "blanks", "rna", "loadings"].includes(tab) &&
               v !== "" &&
-              !["group", "metric", "mate", "feature", "batch", "qc_batch", "qc_role"].includes(k) &&
+              !["group", "metric", "mate", "feature", "batch", "qc_batch", "qc_role", "study","sample"].includes(k) &&
               Number.isFinite(+v)
             ) {
               td.className = "numeric";
@@ -966,7 +1054,7 @@
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 20000);
       };
-      openTab(rows("findings").length ? "findings" : samples.length ? "samples" : "files");
+      openTab(comparing ? "studies" : summary.metadata_only ? (rows("downloads").length ? "downloads" : "annotations") : rows("findings").length ? "findings" : samples.length ? "samples" : "files");
     </script>
   </body>
 </html>

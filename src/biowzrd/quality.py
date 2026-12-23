@@ -13,7 +13,19 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
 
-from . import archives, assays, automation, qc_metrics, reads, reports, tables, tools
+from . import (
+    annotations,
+    archives,
+    assays,
+    automation,
+    compare,
+    qc_metrics,
+    reads,
+    reports,
+    rna,
+    tables,
+    tools,
+)
 
 ERRORS = (
     ValueError,
@@ -38,6 +50,11 @@ METRICS = (
     "breadth_20x",
     "freemix",
     "gatk_contamination",
+    "annotated_fraction",
+    "noncanonical_fraction",
+    "same_among_determined",
+    "star_first_share",
+    "r2_minus_r1_q30",
     "unique_mapping",
     "assignment",
     "library_size",
@@ -141,6 +158,9 @@ def role(path):
         return "fastp"
     if name.endswith(".rna_seq.augmented_star_gene_counts.tsv"):
         return "GDC STAR"
+    for suffix, kind in rna.SUFFIXES.items():
+        if name.endswith(suffix):
+            return kind
     if name.endswith("Log.final.out"):
         return "STAR"
     if name.endswith((".crosscheck_metrics", ".crosscheck_metrics.txt")):
@@ -206,6 +226,18 @@ def example(root):
             )
         with tables.output(root / f"{s}_summary.txt") as f:
             f.write(("WARN" if i == 9 else "PASS") + f"\tPer base sequence quality\t{s}_R2.fq\n")
+        with tables.output(root / f"{s}.infer_experiment.txt") as f:
+            same = 0.48 if i == 9 else 0.01 + i * 0.001
+            f.write(
+                "Fraction of reads failed to determine: 0.0200\n"
+                f'Fraction of reads explained by "1++,1--,2+-,2-+": {same:.4f}\n'
+                f'Fraction of reads explained by "1+-,1-+,2++,2--": {0.98 - same:.4f}\n'
+            )
+        with tables.output(root / f"{s}.SJ.out.tab") as f:
+            for j in range(20):
+                known = int(j >= (10 if i == 9 else 1 + i % 3))
+                start = j * 100 + 1 if j % 5 else 1
+                f.write(f"chrDemo\t{start}\t{j * 100 + 50}\t1\t1\t{known}\t{i + j + 1}\t0\t16\n")
     with tables.output(root / "demo.selfSM") as f:
         f.write("#SEQ_ID\t#SNPS\tFREEMIX\n")
         for row in meta:
@@ -227,10 +259,12 @@ class Study:
         self.conflicts = set()
         self.modules = []
         self.cycles = []
+        self.histograms = []
         self.baselines = []
         self.files = []
         self.groups = {}
         self.design = []
+        self.labels = {}
         self.roles = {}
         self.fingerprints = []
         self.controls = []
@@ -410,6 +444,7 @@ class Study:
             if not sample or sample in self.members:
                 raise ValueError(f"Missing or duplicate sample ID {sample!r}")
             self.members.add(sample)
+            self.labels[sample] = dict(row)
             self.groups[sample] = row[group].strip() if group else "All"
             blank.update(k for k, v in row.items() if not v.strip())
             if "QC_role" in row:
@@ -629,9 +664,24 @@ class Study:
                         raise ValueError("Empty GDC STAR table")
                     self.measure(
                         path.name.split(".")[0],
-                        dict(library_size=sum(values), detected=sum(v > 0 for v in values)),
+                        dict(
+                            library_size=sum(values),
+                            detected=sum(v > 0 for v in values),
+                            **rna.gene_strands(path, gdc=True),
+                        ),
                         name,
                     )
+                elif kind in rna.SUFFIXES.values():
+                    suffix = next(k for k in rna.SUFFIXES if path.name.endswith(k))
+                    sample = path.name.removesuffix(suffix).rstrip("._-") or (
+                        "STAR" if path.parent == self.folder else path.parent.name
+                    )
+                    parse = {
+                        "RSeQC": rna.orientation,
+                        "STAR gene strands": rna.gene_strands,
+                        "STAR junctions": rna.junctions,
+                    }[kind]
+                    self.measure(sample, parse(path), name)
                 elif kind == "STAR":
                     self.measure(
                         path.name.removesuffix("Log.final.out").rstrip("._-")
@@ -669,7 +719,11 @@ class Study:
                 )
                 continue
             try:
-                values, cycles = qc_metrics.read_group({end: paths[name] for end, name in data.items()})
+                histogram = []
+                values, cycles = qc_metrics.read_group(
+                    {end: paths[name] for end, name in data.items()}, histograms=histogram
+                )
+                self.histograms.extend(dict(sample=sample, **row) for row in histogram)
                 self.measure(sample, values, names)
                 self.cycles.extend(dict(sample=sample, **r) for r in cycles)
                 if "gc" not in values:
@@ -725,6 +779,16 @@ class Study:
             role = self.roles.get(sample, ("", ""))[0]
             if label and (not self.roles or role == "sample"):
                 groups[label].append(sample)
+            if metrics.get("strand_undetermined") == 1 or (
+                "star_first_counts" in metrics and "star_first_share" not in metrics
+            ):
+                self.flag(
+                    "Review",
+                    "Uninformative strand evidence",
+                    "No assigned orientation",
+                    "Review reference annotation and alignment coverage.",
+                    sample,
+                )
             if metrics.get("library_size") == 0:
                 self.flag(
                     "Review" if role == "negative" else "Blocker",
@@ -814,7 +878,7 @@ class Study:
                             self.sources[s, key],
                         )
 
-    def save(self, output, settings, fail_on):
+    def save(self, output, settings, fail_on, archive=None):
         self.issues.sort(key=lambda r: (PRIORITY[r["severity"]], r["sample"], r["check"], r["file"]))
         levels = Counter(r["severity"] for r in self.issues)
         by_sample = {}
@@ -851,6 +915,9 @@ class Study:
         counts = Counter(r["integrity"] for r in self.files)
         comparisons = Counter(b["comparison"] for b in self.baselines)
         summary = dict(
+            splice_samples=sum("junctions" in v or "splice_events" in v for v in self.values.values()),
+            strand_samples=sum("strand_same" in v for v in self.values.values()),
+            strand_counts=sum("star_first_share" in v for v in self.values.values()),
             fingerprint_pairs=len(self.fingerprints),
             mixture_samples=sum(
                 "freemix" in v or "gatk_contamination" in v for v in self.values.values()
@@ -886,14 +953,54 @@ class Study:
             baselines=self.baselines,
             modules=self.modules,
             cycles=self.cycles,
+            read_distributions=self.histograms,
+            rna=rna.summary(samples),
             evidence=evidence,
             design=self.design,
             similarity=self.pairs,
         )
+        if archive:
+            self.labels.update(archive["labels"])
+            files = {f["file"]: f for f in self.files}
+            for item in archive["listing"]:
+                local = files.get(item["file"], {}) if item["status"] == "Downloaded" else {}
+                item.update(
+                    bytes=local.get("bytes", ""),
+                    sha256=local.get("sha256", ""),
+                    integrity=local.get("integrity", ""),
+                )
+            transferred = {r["file"] for r in archive["listing"] if r["status"] == "Downloaded"}
+            for row in self.files:
+                row["origin"] = "Downloaded" if row["file"] in transferred else "Generated"
+            sections["downloads"] = archive["listing"]
+            sections["runs"] = annotations.wide(archive["runs"])
+            sections["archive_fields"] = annotations.fields(archive)
+            summary.update(
+                provider=archive["provider"],
+                source=archive["source"],
+                metadata_only=archive["metadata_only"],
+                metadata_warnings=archive["warnings"],
+                downloaded=sum(r["status"] == "Downloaded" for r in archive["listing"]),
+                linked=sum(r["status"] == "Linked" for r in archive["listing"]),
+                listed=sum(r["status"] in ("Listed", "Planned") for r in archive["listing"]),
+            )
+        sections["annotations"] = annotations.wide(
+            [
+                {
+                    "sample": s,
+                    "measurements": "Available" if self.values.get(s) else "Metadata only",
+                    **{"field." + k: v for k, v in row.items()},
+                }
+                for s, row in self.labels.items()
+            ]
+        )
+        summary["annotated"] = len(self.labels)
         notes = [
+            "Read distributions show whole-file read length, rounded per-read GC percentage and rounded arithmetic mean Phred. Terminal Q30 rates cover up to ten bases per read. Ends overlap for short reads.",
             "Hidden files and directories are skipped. A match means agreement with the supplied record. Local digests cannot authenticate an archive. Unlisted files have no comparison digest.",
             "Read counts include both mates. Q20 and Q30 assume Phred+33. GC uses A/C/G/T only. Cycle profiles use the first 10,000 records per file and up to 300 cycles. Overall rates use all records.",
             "Expected errors sum the Phred error probabilities. Calibration and read length matter. Read N50 is the length at which the longest reads account for at least half of all bases.",
+            "STAR junctions count reported introns. Splice events and junction support can count a read more than once. The junction strand is genomic. RSeQC same and opposite refer to read 1 or a single read relative to transcripts. STAR gene count shares are assignment summaries. No library orientation or isoform change is inferred from FASTQ alone.",
             "Fingerprint results retain Picard’s expected labels and scores. Unexpected and inconclusive pairs need review. A mismatch can reflect incorrect metadata or low coverage.",
             "Mixture estimates come from VerifyBamID or GATK reports. Missing results are unknown. Negative-control prevalence is descriptive. Neither screen rules out swaps or index hopping.",
             "Cohort comparisons use 0.67448975 × (value − median) / median absolute deviation (MAD). Absolute scores above the configured cutoff prompt review. Comparisons need six measured samples and nonzero MAD. Missing groups are skipped.",
@@ -907,10 +1014,21 @@ class Study:
         if settings["demo"]:
             notes.insert(
                 0,
-                "Synthetic demonstration. LIB-10 has reduced depth, lower quality and a synthetic 6% FREEMIX estimate.",
+                "Synthetic demonstration. LIB-10 has reduced depth, lower quality, a 6% FREEMIX estimate and a mixed RSeQC orientation. STAR and RSeQC outputs are simulated.",
             )
         with tools.workdir(output) as root:
-            result = reports.save(root, "quality", "Study quality", summary, sections, notes, settings)
+            if archive:
+                with tables.output(root / "archive.json") as stream:
+                    json.dump(
+                        {k: v for k, v in archive.items() if k not in ("runs", "labels")},
+                        stream,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                    )
+            chart = compare.plot_data(samples, [self.labels.get(s["sample"], {}) for s in samples])
+            result = reports.save(
+                root, "quality", "Study quality", summary, sections, notes, settings, plot=chart
+            )
         result["gate_failed"] = bool(
             (fail_on in ("blocker", "review") and levels["Blocker"])
             or (fail_on == "review" and levels["Review"])
@@ -953,6 +1071,7 @@ def audit(
     demo=False,
     batch=None,
     similarity=False,
+    archive=None,
 ):
     limits = dict(
         q30=min_q30,
@@ -989,7 +1108,7 @@ def audit(
         raise ValueError("Supply distinct group and batch columns for design checks")
     if group and not metadata:
         raise ValueError("Specify a sample sheet with the comparison group")
-    if not paths and not manifest:
+    if not paths and not manifest and not archive:
         raise ValueError(
             "Empty study directory. Supply an expected manifest to audit missing downloads."
         )
@@ -1004,6 +1123,7 @@ def audit(
             study.metadata(metadata, key, group, batch)
         except ERRORS as exc:
             study.roles.clear()
+            study.labels.clear()
             study.members.clear()
             study.groups.clear()
             study.design.clear()
@@ -1020,7 +1140,21 @@ def audit(
     if counts:
         study.collect_counts(counts, similarity)
     study.collect(paths)
-    study.evaluate(group, limits, z_limit)
+    if not archive or not archive["metadata_only"]:
+        study.evaluate(group, limits, z_limit)
+        if archive and archive["provider"] == "GEO":
+            for sample in sorted(archive["labels"].keys() - study.members):
+                study.flag(
+                    "Review",
+                    "Metadata only",
+                    "No count column",
+                    "Check the original GEO sample and matrix coverage.",
+                    sample,
+                )
+    for warning in (archive or {}).get("warnings", []):
+        study.flag(
+            "Review", "Incomplete metadata", warning, "Check the provider record or retry later."
+        )
     settings = dict(
         similarity=similarity,
         batch=batch,
@@ -1040,4 +1174,4 @@ def audit(
             settings[label + "_sha256"] = reads.fingerprint(path)
     if paths != walk(folder) or any(stamp(p) != stat for p, stat in before.items()):
         raise ValueError("Inputs changed during quality review. Stop concurrent writes and retry.")
-    return study.save(output, settings, fail_on)
+    return study.save(output, settings, fail_on, archive)

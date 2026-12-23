@@ -20,6 +20,16 @@ The CLI equivalent is **biowzrd get GSE52778 -o airway** for a preview. Repeat w
 
 Inside the output, **downloads.tsv** records the planned files, **data/** holds the downloads and **quality/report.html** is the dashboard. Keep all three. Interrupted runs retain an INCOMPLETE marker. Choose a fresh destination when retrying.
 
+## Metadata and availability
+
+Use **Metadata only** or `biowzrd get SRR1039508 --metadata-only --execute -o inventory` to inspect public records without transferring bulk reads. GEO still retrieves the Series Matrix, which may include processed values. ArrayExpress retrieves IDF and SDRF annotation files. A plain direct URL provides a file reference only. A preview alone writes nothing. A planned GEO count URL is not proof that the build exists.
+
+**quality/downloads.tsv** lists file status, name, content, run when known, URL, expected bytes and digest when supplied, and the size and SHA-256 of downloaded files. **Linked** means the archive references the file. Links have not been independently tested for accessibility. **Listed** files are in a provider response. **Planned** GEO paths are constructed from the accession. **quality/files.tsv** also covers local outputs generated during import.
+
+**quality/archive.json** retains the provider record, including repeated GEO Series Matrix headers and available linked ENA XML. ENA requests all read-run fields plus batched public project and sample records. GEO follows SRA study references and joins by experiment accession. Only unambiguous shared attributes are projected onto a GEO sample. **runs.tsv** retains individual runs. GDC requests the public file record with project, samples, analysis and associated entities. ENCODE, BioStudies, Zenodo and Figshare retain the returned JSON. **annotations.tsv** includes sample fields and marks IDs without matching measurements. **archive_fields.tsv** is a searchable selection of up to 10,000 fields with values shortened to 4,000 characters. Raw records may include identifiers or contacts. Review them before sharing.
+
+Additional linked records are best effort. Missing ENA records trigger a review message. Custom portals, controlled data, unlinked publications, every linked attachment and private fields are outside this retrieval scope. The metadata API response cap is 32 MiB per request. Split very large queries by accession. Check the [sample explorer](explore.md) to compare downloads.
+
 ## Try a real RNA sequencing study
 
 Choose **Preview GEO study → Download and check** for [GSE52778](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778), a study of human airway smooth muscle cells. Use **Open report** for the quality dashboard. Open **data/report.html** to review the original import.

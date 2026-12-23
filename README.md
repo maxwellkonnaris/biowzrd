@@ -1,8 +1,12 @@
 # biowzrd
 
-Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 51-tool catalog.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 52-tool catalog.
 
-**0.7.0rc3** · Python 3.10+ · GPL-3.0-only
+**0.8.0rc1** · Python 3.10+ · GPL-3.0-only
+
+## Compare studies
+
+Choose **Compare studies** and add two or more download folders. Explore distributions, sample scatterplots and a heatmap. Select a region of the scatterplot to export those samples. Turn on **Counts PCA** only for studies with compatible feature definitions and reference builds. See [sample comparisons and RNA evidence](docs/explore.md).
 
 ## Download and check a study
 
@@ -73,7 +77,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.7.0rc3-py3-none-any.whl
+python -m pip install biowzrd-0.8.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

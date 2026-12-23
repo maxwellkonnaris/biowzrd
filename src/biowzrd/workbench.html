@@ -575,7 +575,7 @@
         timer,
         previewUrl;
       const groups = {
-        "Start here": "get quality",
+        "Start here": "get quality compare",
         Workflows: "pipeline replay catalog",
         "Public studies": "geo geo-import subset gdc quant",
         "Assay quality": "fastqc peaks methylation variants",
@@ -588,6 +588,7 @@
       const names = {
         get: "Download and check",
         quality: "Check a folder",
+        compare: "Compare studies",
         geo: "Get GEO counts",
         "geo-import": "Import local GEO files",
         subset: "Select a cohort",
@@ -691,6 +692,7 @@
             pair: "Pair ID column",
             hash_inputs: "Hash read files",
             pseudocount: "CLR pseudocount",
+            metadata_only: "Metadata only · skip bulk data",
             execute: "Execute transfer",
             demo: "Use example data",
           }[k] || k.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
@@ -773,7 +775,7 @@
                 ],
               }
             : t.name === "get"
-              ? { "Public data": ["source"], "Save location and GEO build": ["output", "build"] }
+              ? { "Public data": ["source", "metadata_only"], "Save location and GEO build": ["output", "build"] }
               : t.name === "quality"
                 ? {
                     "Study folder": ["directory", "output"],
@@ -801,7 +803,7 @@
             let v = values[k];
             if (k === "output" && v == null) {
               const dir =
-                "get quality geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                "get quality compare geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
                   .split(" ")
                   .includes(t.name);
               const ext =
@@ -984,7 +986,7 @@
 
           return (
             data.downloaded +
-            " downloaded · " +
+            " downloaded · " + q.linked + " additional links · " + q.annotated + " annotated IDs · " +
             q.samples +
             " samples · " +
             q.blockers +
@@ -1001,7 +1003,7 @@
               ? (data.bytes / 1e6).toFixed(2) + " MB"
               : data.bytes.toLocaleString() + " bytes"
           : "Size unavailable";
-        const action = button("Download and check →", () => {
+        const action = button(data.metadata_only ? "Save metadata →" : "Download and check →", () => {
           action.disabled = true;
           run({
             command: "get",
@@ -1010,11 +1012,14 @@
         });
         action.className = "primary";
         next.append(action);
+        next.append(button("Save full file list", () => download(
+          new Blob([JSON.stringify(data.listing, null, 2)], {type:"application/json"}), "available-files.json"
+        )));
         return (
           data.provider +
           " · " +
           data.files +
-          (data.files === 1 ? " file · " : " files · ") +
+          (data.metadata_only ? " data files in listing · metadata mode · " : (data.files === 1 ? " file · " : " files · ")) +
           size +
           " · " +
           data.names.join(", ") +
@@ -1040,6 +1045,8 @@
           );
         const imported = j.files?.includes("data/report.json");
         const dir = j.request.arguments.output + (imported ? "/data" : "");
+        if (["get","quality"].includes(j.command) && j.files?.includes("samples.tsv") && !j.result?.result?.summary?.metadata_only)
+          follow("Compare with another study →", "compare", {studies:[j.request.arguments.output]});
         if (j.result?.result?.plan_only && j.command === "geo") {
           follow("Prepare download →", "geo", { ...j.request.arguments, execute: true });
         }
@@ -1116,7 +1123,12 @@
           $("report").src = previewUrl;
           $("preview").showModal();
         };
-        if (j.command === "get") return;
+        if (j.command === "get") {
+          for (const file of ["downloads.tsv", "archive.json", "annotations.tsv", "runs.tsv", "archive_fields.tsv"])
+            if (j.files?.includes(file))
+              $("exports").append(button(file, async () => download(await get(file), file)));
+          return;
+        }
         for (const f of [...(j.files || [])].sort(
           (a, b) => Number(a.endsWith(".fq")) - Number(b.endsWith(".fq")),
         ))

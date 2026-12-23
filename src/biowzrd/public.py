@@ -69,7 +69,7 @@ def geo(accession, output, build=BUILDS[0], execute=False):
         return import_series(root, root / "raw.tsv.gz", root / "series.txt.gz", acc, urls)
 
 
-def series_metadata(path):
+def series_metadata(path, headers=None):
     fields = {
         "!Sample_geo_accession": "Sample",
         "!Sample_title": "Title",
@@ -88,6 +88,8 @@ def series_metadata(path):
             if not line.strip():
                 continue
             tag, *values = next(csv.reader([line], delimiter="\t", strict=True))
+            if headers is not None:
+                headers.setdefault(tag, []).append(values)
             if tag == "!Series_geo_accession":
                 if accession or len(values) != 1:
                     raise ValueError("Expected one GEO Series")

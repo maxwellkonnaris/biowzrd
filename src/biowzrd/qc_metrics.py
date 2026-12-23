@@ -20,14 +20,16 @@ def basename(name):
 Q20_LOW = bytes(range(33, 53))
 
 
-def read_group(paths):
+def read_group(paths, *, histograms=None):
     totals = Counter()
     lengths = Counter()
     scores = Counter()
     profiles = []
+    mates = [Counter() for _ in paths]
+    bins = [Counter() for _ in paths]
     ends = []
     for _ in paths:
-        ends.append([[0, 0, 0] for _ in range(300)])
+        ends.append([[0] * 7 for _ in range(300)])
     for n, records in enumerate(zip_longest(*(reads.records(path) for path in paths.values())), 1):
         if None in records:
             raise ValueError(f"Different mate counts at record {n}")
@@ -43,14 +45,29 @@ def read_group(paths):
             seq = seq.upper()
             lengths[len(seq)] += 1
             scores.update(quality)
-            gc = seq.count(b"G") + seq.count(b"C")
-            called = gc + seq.count(b"A") + seq.count(b"T")
+            a, c, g, t = seq.count(b"A"), seq.count(b"C"), seq.count(b"G"), seq.count(b"T")
+            gc, called = g + c, a + c + g + t
+            q30 = len(quality.translate(None, reads.LOW_QUALITY))
+            edge = min(10, len(seq))
+            mates[i].update(
+                bases=len(seq),
+                called=called,
+                gc=gc,
+                q30=q30,
+                edge=edge,
+                start=len(quality[:edge].translate(None, reads.LOW_QUALITY)),
+                end=len(quality[-edge:].translate(None, reads.LOW_QUALITY)),
+            )
+            if called:
+                bins[i]["Read GC (%)", round(100 * gc / called)] += 1
+            bins[i]["Mean Phred", round(sum(quality) / len(seq) - 33)] += 1
+            bins[i]["Read length (bp)", len(seq)] += 1
             totals.update(
                 reads=1,
                 bases=len(seq),
                 gc=gc,
                 called=called,
-                q30=len(quality.translate(None, reads.LOW_QUALITY)),
+                q30=q30,
                 q20=len(quality.translate(None, Q20_LOW)),
             )
             # The cycle plot is a bounded prefix. Whole-file rates above use every base.
@@ -60,8 +77,11 @@ def read_group(paths):
                     entry[0] += 1
                     entry[1] += q - 33
                     entry[2] += q >= 63
+                    base = b"ACGT".find(seq[pos])
+                    if base >= 0:
+                        entry[3 + base] += 1
     for end, columns in zip(paths, ends):
-        for pos, (size, total_phred, at_q30) in enumerate(columns, 1):
+        for pos, (size, total_phred, at_q30, *calls) in enumerate(columns, 1):
             if size:
                 profiles.append(
                     dict(
@@ -70,6 +90,8 @@ def read_group(paths):
                         bases=size,
                         mean_phred=round(total_phred / size, 3),
                         q30=round(at_q30 / size, 5),
+                        **{k: round(v / size, 5) for k, v in zip("ACGT", calls)},
+                        ambiguous=round(1 - sum(calls) / size, 5),
                     )
                 )
     total = totals["bases"]
@@ -94,6 +116,21 @@ def read_group(paths):
     )
     if totals["called"]:
         data["gc"] = totals["gc"] / totals["called"]
+    for end, mate, histogram in zip(paths, mates, bins):
+        prefix = f"r{end}_" if end else "se_"
+        data[prefix + "q30"] = mate["q30"] / mate["bases"]
+        data[prefix + "q30_first10"] = mate["start"] / mate["edge"]
+        data[prefix + "q30_last10"] = mate["end"] / mate["edge"]
+        data[prefix + "mean_length"] = mate["bases"] / n
+        if mate["called"]:
+            data[prefix + "gc"] = mate["gc"] / mate["called"]
+        if histograms is not None:
+            histograms.extend(
+                dict(mate=end or "SE", measure=k, bin=x, reads=count)
+                for (k, x), count in sorted(histogram.items())
+            )
+    if len(paths) == 2:
+        data["r2_minus_r1_q30"] = data["r2_q30"] - data["r1_q30"]
     return data, profiles
 
 
@@ -158,6 +195,9 @@ def count_metrics(path, similarity=False):
 def star(path):
     keys = {
         "Number of input reads": "star_reads",
+        "Number of splices: Total": "splice_events",
+        "Number of splices: Annotated (sjdb)": "annotated_splice_events",
+        "Number of splices: Non-canonical": "noncanonical_splice_events",
         "Uniquely mapped reads %": "unique_mapping",
         "% of reads mapped to multiple loci": "multi_mapping",
         "% of reads unmapped: too short": "too_short",
@@ -170,7 +210,7 @@ def star(path):
             if sep and key:
                 if key in output:
                     raise ValueError(f"Repeated STAR metric {key}")
-                if key == "star_reads":
+                if key == "star_reads" or key.endswith("_events"):
                     output[key] = integer(raw.strip())
                 elif raw.strip().endswith("%") and 0 <= float(raw.strip()[:-1]) <= 100:
                     output[key] = float(raw.strip()[:-1]) / 100

@@ -1,0 +1,496 @@
+<style>
+  #explore {
+    overflow-wrap: anywhere;
+    --ink: #173248;
+  }
+  #explore .switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    background: #edf2f5;
+    padding: 4px;
+    border-radius: 10px;
+  }
+  #explore .switcher button {
+    font-weight: 600;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    font-size: 13px;
+    padding: 7px 12px;
+    color: #506677;
+  }
+  #explore .switcher button[aria-pressed="true"] {
+    background: white;
+    color: #006b63;
+    box-shadow: 0 1px 4px #1f3d5425;
+  }
+  #explore .choices {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 14px 0 8px;
+  }
+  #explore label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 12px;
+    font-weight: 600;
+    color: #526a7a;
+  }
+  #explore select {
+    max-width: 240px;
+    width: 100%;
+    font-size: 13px;
+    color: var(--ink);
+    min-width: 0;
+  }
+  #explore canvas {
+    display: block;
+    width: 100%;
+    touch-action: pan-y;
+  }
+  #explore .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 16px;
+    padding: 8px 0;
+    color: #40596c;
+    font-size: 12px;
+  }
+  #explore .key i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+  }
+  #explore .bottom {
+    background: #f4f8f9;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 13px;
+    margin-top: 8px;
+  }
+  #explore .bottom button {
+    font-size: 12px;
+    padding: 5px 9px;
+  }
+  #explore .viewport {
+    max-height: 610px;
+    overflow: auto;
+    position: relative;
+  }
+  #explore p {
+    margin: 6px 0;
+    color: #526a7a;
+    font-size: 13px;
+  }
+  #explore [hidden] {
+    display: none !important;
+  }
+  @media (max-width: 630px) {
+    #explore label {
+      width: calc(50% - 6px);
+    }
+    #explore .switcher button {
+      font-size: 12px;
+      padding: 6px 7px;
+    }
+  }
+</style>
+<section id="explore" class="card" hidden>
+  <div class="flex">
+    <h2>Sample explorer</h2>
+    <div class="switcher" id="modes">
+      <button>Distributions</button><button>Scatter</button><button>Heatmap</button>
+    </div>
+  </div>
+  <div class="choices">
+    <label
+      ><span id="xLabel">Measure</span
+      ><select id="exX"></select
+    ></label>
+    <label>Y axis<select id="exY"></select></label>
+    <label>Group by<select id="exColor"></select></label>
+    <label>Show<select id="exFilter"></select></label>
+  </div>
+  <p id="exInfo"></p>
+  <div id="exKey" class="key"></div>
+  <div class="viewport"><canvas id="exCanvas" role="img" aria-label="Sample comparison"></canvas></div>
+  <div class="flex bottom">
+    <span id="exHover" aria-live="polite"></span>
+    <div><button id="exClear" hidden>Clear selection</button> <button id="exSave">Export points</button></div>
+  </div>
+  <p id="exNote"></p>
+</section>
+<script>
+  function showExplorer(report, label, val) {
+    const { ids, metrics: m, groups: g, omitted } = report.plot;
+    if (!ids || !Object.keys(m).length) return;
+    const $ = (id) => document.getElementById(id),
+      keys = Object.keys(m),
+      s = report.summary;
+    const X = $("exX"),
+      Y = $("exY"),
+      color = $("exColor"),
+      filter = $("exFilter");
+    const canvas = $("exCanvas"),
+      ctx = canvas.getContext("2d"),
+      modes = [...$("modes").children];
+    const palette = ["#087f78", "#4d65bc", "#d07830", "#9b549e", "#45864b", "#cd5269", "#487b99", "#94623e"];
+    const hue = (i) => palette[i] || "hsl(" + ((i * 137) % 360) + " 53% 41%)";
+    const number = (x) => x.toLocaleString("en-US", { maximumSignificantDigits: 4 });
+    const axis = (k) =>
+      s.variance && ["PC1", "PC2"].includes(k)
+        ? k + " · " + (100 * s.variance[k === "PC1" ? 0 : 1]).toFixed(1) + "%"
+        : label(k);
+    const group = (i) => g[color.value][i] || "(missing)";
+    const named = (i) => (g.study ? g.study[i] + " / " : "") + ids[i];
+    const short = (v, n = 22) => (v.length > n ? v.slice(0, n - 1) + "…" : v);
+    const values = ids.map((_, i) => i);
+    const quantile = (a, p) => {
+      const t = p * (a.length - 1),
+        i = Math.floor(t);
+      return a[i] + (a[Math.ceil(t)] - a[i]) * (t - i);
+    };
+    let mode = m.PC1 ? "Scatter" : "Distributions",
+      visible = [],
+      points = [],
+      selected = [],
+      drag,
+      tip,
+      w,
+      h,
+      base;
+    $("explore").hidden = false;
+    for (const k of keys) {
+      X.add(new Option(axis(k), k));
+      Y.add(new Option(axis(k), k));
+    }
+    Y.selectedIndex = Math.min(1, keys.length - 1);
+    for (const k of Object.keys(g)) color.add(new Option(label(k), k));
+    color.value = g.study
+      ? "study"
+      : Object.keys(g).find((k) => k.startsWith("metadata") && new Set(g[k]).size <= 10) ||
+        (g.group && new Set(g.group).size > 1 ? "group" : "status");
+    function filters() {
+      filter.replaceChildren(new Option("All groups", ""));
+      for (const v of new Set(values.map(group))) filter.add(new Option(v, v));
+    }
+    function text(str, x, y, align = "left", fill = "#496274", bold = false) {
+      ctx.font = (bold ? "600 " : "") + "12px system-ui";
+      ctx.fillStyle = fill;
+      ctx.textAlign = align;
+      ctx.fillText(str, x, y);
+    }
+    function rect(x, y, width, height, fill) {
+      ctx.fillStyle = fill;
+      ctx.fillRect(x, y, width, height);
+    }
+    function extent(rows, k) {
+      let a = Infinity,
+        b = -Infinity;
+      for (const i of rows) {
+        a = Math.min(a, m[k][i]);
+        b = Math.max(b, m[k][i]);
+      }
+      if (a === b) {
+        const d = Math.abs(a) * 0.04 || 0.5;
+        return [a - d, a + d];
+      }
+      return [a, b];
+    }
+    function render() {
+      const scatter = mode === "Scatter",
+        heat = mode === "Heatmap",
+        x = X.value,
+        y = Y.value;
+      for (const b of modes) b.setAttribute("aria-pressed", b.textContent === mode);
+      Y.parentElement.hidden = !scatter;
+      $("xLabel").textContent = scatter ? "X axis" : heat ? "Order within group" : "Measure";
+      const subset = values.filter((i) => !filter.value || group(i) === filter.value);
+      visible = subset.filter((i) => heat || (m[x][i] != null && (!scatter || m[y][i] != null)));
+      const bands = new Map();
+      for (const i of visible) {
+        const name = group(i);
+        if (!bands.has(name)) bands.set(name, []);
+        bands.get(name).push(i);
+      }
+      const series = scatter || heat ? [...bands] : [...bands].slice(0, 60),
+        colors = new Map(series.map(([k], i) => [k, hue(i)]));
+      const key = $("exKey");
+      key.replaceChildren();
+      if (scatter || heat)
+        for (const [k, a] of series) {
+          const tag = document.createElement("span"),
+            dot = document.createElement("i");
+          dot.style.background = colors.get(k);
+          tag.append(dot, document.createTextNode(k + " · " + a.length));
+          key.append(tag);
+        }
+      $("exInfo").textContent =
+        number(visible.length) +
+        " of " +
+        number(subset.length) +
+        " samples · " +
+        (subset.length - visible.length) +
+        " missing for this view" +
+        (omitted ? " · " + omitted + " further measurements in samples.tsv" : "");
+      if (series.length < bands.size)
+        $("exInfo").textContent += " · Showing 60 groups. Filter by group to see the others.";
+      $("exNote").textContent = heat
+        ? "Columns follow the chosen order. Each row spans its own 5th–95th percentiles. Blue is low, amber is high, gray is missing. Dense columns average adjacent samples within a group."
+        : scatter
+          ? "Drag a rectangle to select samples. Hover or tap to inspect a point. " +
+            (s.variance ? s.projection + " · " + s.dimensions + " input dimensions. " + report.notes[1] : "")
+          : "Each histogram uses the same bins and its own peak height. The line spans the range, the box shows the middle 50%, and the dark tick marks the median.";
+      points = [];
+      tip = null;
+      selected = [];
+      drag = null;
+      base = null;
+      $("exClear").hidden = true;
+      $("exSave").disabled = !visible.length;
+      $("exHover").textContent = visible.length
+        ? "Explore the chart or export the visible samples."
+        : "No measured samples for this selection.";
+      const scale = Math.min(2, devicePixelRatio || 1);
+      w = canvas.parentElement.clientWidth;
+      const gap = w < 590 ? 118 : 102;
+      h = !visible.length ? 4 : scatter ? 354 : heat ? keys.length * 25 + 37 : series.length * gap + 32;
+      canvas.style.height = h + "px";
+      canvas.width = w * scale;
+      canvas.height = h * scale;
+      ctx.scale(scale, scale);
+      if (!visible.length || w < 80) return;
+      const l = scatter ? (w < 500 ? 66 : 90) : 18,
+        r = w - 28;
+      const [min, max] = extent(visible, x),
+        u = (v) => l + ((r - l) * (v - min)) / (max - min);
+      if (!heat) {
+        const n = w < 540 ? 2 : 5;
+        for (let j = 0; j <= n; j++) {
+          const v = min + ((max - min) * j) / n;
+          rect(u(v), 8, 1, h - 39, "#e1eaee");
+          text(val(x, v), u(v), h - 8, !j ? "left" : j === n ? "right" : "center");
+        }
+      }
+      if (scatter) {
+        const [low, high] = extent(visible, y),
+          v = (t) => h - 36 - ((h - 53) * (t - low)) / (high - low);
+        for (let j = 0; j <= 4; j++) {
+          const a = low + ((high - low) * j) / 4;
+          rect(l, v(a), r - l, 1, "#dee7ec");
+          text(val(y, a), l - 8, v(a) + 4, "right");
+        }
+        ctx.globalAlpha = visible.length > 5000 ? 0.36 : 0.78;
+        for (const i of visible) {
+          const a = u(m[x][i]),
+            b = v(m[y][i]);
+          ctx.beginPath();
+          ctx.arc(a, b, visible.length > 1000 ? 2.4 : 4.4, 0, Math.PI * 2);
+          ctx.fillStyle = colors.get(group(i));
+          ctx.fill();
+          points.push([a, b, i]);
+        }
+        ctx.globalAlpha = 1;
+        base = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      } else if (heat) {
+        const start = w < 500 ? 107 : 194,
+          width = w - start - 8;
+        const cells = [];
+        let offset = 0;
+        for (const [k, a] of series) {
+          a.sort((i, j) => (m[x][i] ?? Infinity) - (m[x][j] ?? Infinity));
+          const step = Math.max(1, Math.ceil(visible.length / width));
+          for (let j = 0; j < a.length; j += step) {
+            const chunk = a.slice(j, j + step),
+              left = start + (width * offset) / visible.length;
+            offset += chunk.length;
+            const len = (width * chunk.length) / visible.length;
+            cells.push([left, len, chunk]);
+            rect(left, 4, len + 0.3, 6, colors.get(k));
+          }
+        }
+        keys.forEach((k, j) => {
+          const a = visible
+            .map((i) => m[k][i])
+            .filter((t) => t != null)
+            .sort((a, b) => a - b);
+          const lo = a.length ? quantile(a, 0.05) : 0,
+            hi = a.length ? quantile(a, 0.95) : 0;
+          text(short(label(k), w < 500 ? 13 : 26), 0, 31 + j * 25);
+          for (const [left, len, chunk] of cells) {
+            const vals = chunk.map((i) => m[k][i]).filter((v) => v != null);
+            const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+            const t = hi === lo ? 0.5 : Math.max(0, Math.min(1, (mean - lo) / (hi - lo)));
+            const fill =
+              t < 0.5 ? "hsl(209 58% " + (36 + 112 * t) + "%)" : "hsl(30 81% " + (92 - 93 * (t - 0.5)) + "%)";
+            rect(left, 16 + j * 25, Math.max(1, len - 0.25), 22, vals.length ? fill : "#c2cbd2");
+          }
+        });
+        tip = (a, b) => {
+          const k = keys[Math.floor((b - 16) / 25)],
+            cell = cells.find(([left, len]) => a >= left && a < left + len);
+          if (!k || !cell) return "";
+          const chunk = cell[2],
+            vals = chunk.map((i) => m[k][i]).filter((v) => v != null);
+          return (
+            (chunk.length === 1 ? named(chunk[0]) : group(chunk[0]) + " · " + chunk.length + " samples") +
+            " · " +
+            label(k) +
+            " · " +
+            (vals.length ? val(k, vals.reduce((a, b) => a + b, 0) / vals.length) : "Missing")
+          );
+        };
+      } else {
+        const count = Math.min(48, Math.max(8, Math.ceil(Math.sqrt(visible.length))));
+        series.forEach(([k, rows], j) => {
+          const a = rows.map((i) => m[x][i]).sort((a, b) => a - b),
+            bins = Array(count).fill(0);
+          for (const v of a) bins[Math.min(count - 1, Math.floor((count * (v - min)) / (max - min)))]++;
+          const c = colors.get(k),
+            top = j * gap + 14,
+            bottom = top + (w < 590 ? 73 : 57);
+          text(short(k, w < 590 ? 19 : 45) + "  ·  " + a.length, l, top, "left", c, true);
+          text(
+            "Median " +
+              val(x, quantile(a, 0.5)) +
+              "   ·   IQR " +
+              val(x, quantile(a, 0.25)) +
+              " – " +
+              val(x, quantile(a, 0.75)),
+            w < 590 ? l : r,
+            w < 590 ? top + 16 : top,
+            w < 590 ? "left" : "right",
+          );
+          const peak = Math.max(...bins),
+            binWidth = (r - l) / count;
+          bins.forEach((n, b) => {
+            const high = (n / peak) * 39;
+            rect(l + b * binWidth, bottom - high, Math.max(1, binWidth - 1.5), high, c);
+          });
+          const Q = (p) => u(quantile(a, p));
+          rect(Q(0), bottom + 13, Q(1) - Q(0), 1, c);
+          rect(Q(0.25), bottom + 8, Math.max(1, Q(0.75) - Q(0.25)), 11, c.startsWith("#") ? c + "44" : c);
+          rect(Q(0.5) - 1, bottom + 5, 2, 17, "#112c43");
+          for (const p of [0, 1]) rect(Q(p), bottom + 9, 1, 9, c);
+        });
+        tip = (a, b) => {
+          const band = series[Math.floor(b / gap)];
+          if (!band || a < l || a > r) return "";
+          const j = Math.min(count - 1, Math.floor(((a - l) * count) / (r - l)));
+          const at = (i) => min + ((max - min) * i) / count,
+            bin = band[1].filter((i) => m[x][i] >= at(j) && (j === count - 1 || m[x][i] < at(j + 1)));
+          return (
+            band[0] + " · " + val(x, at(j)) + " – " + val(x, at(j + 1)) + " · " + bin.length + " samples"
+          );
+        };
+      }
+    }
+    function coords(e) {
+      const b = canvas.getBoundingClientRect();
+      return [e.clientX - b.left, e.clientY - b.top];
+    }
+    canvas.onpointerdown = (e) => {
+      if (!points.length) {
+        if (tip) $("exHover").textContent = tip(...coords(e));
+        return;
+      }
+      drag = coords(e);
+      canvas.setPointerCapture(e.pointerId);
+    };
+    canvas.onpointermove = (e) => {
+      const [x, y] = coords(e);
+      if (drag && base) {
+        ctx.putImageData(base, 0, 0);
+        rect(drag[0], drag[1], x - drag[0], y - drag[1], "#176b9940");
+        return;
+      }
+      if (selected.length) return;
+      if (tip) {
+        $("exHover").textContent = tip(x, y) || "Hover over a value to inspect it.";
+        return;
+      }
+      let d = 100,
+        nearest;
+      for (const [a, b, i] of points) {
+        const t = (x - a) ** 2 + (y - b) ** 2;
+        if (t < d) {
+          d = t;
+          nearest = i;
+        }
+      }
+      if (nearest != null)
+        $("exHover").textContent =
+          named(nearest) +
+          " · " +
+          axis(X.value) +
+          " " +
+          val(X.value, m[X.value][nearest]) +
+          " · " +
+          axis(Y.value) +
+          " " +
+          val(Y.value, m[Y.value][nearest]);
+    };
+    canvas.onpointerup = (e) => {
+      if (!drag) return;
+      const [x, y] = coords(e),
+        [a, b] = drag;
+      drag = null;
+      const tap = Math.abs(a - x) + Math.abs(y - b) < 6;
+      selected = points
+        .filter(([u, v]) =>
+          tap ? (x - u) ** 2 + (y - v) ** 2 < 64 : (u - x) * (u - a) <= 0 && (v - y) * (v - b) <= 0,
+        )
+        .map((p) => p[2]);
+      if (!selected.length) {
+        render();
+        return;
+      }
+      $("exHover").textContent =
+        selected.length +
+        " selected · " +
+        selected.slice(0, 3).map(named).join(", ") +
+        (selected.length > 3 ? " …" : "");
+      $("exClear").hidden = false;
+    };
+    canvas.onpointercancel = render;
+    $("exSave").onclick = () => {
+      const safe = (v) =>
+        '"' +
+        String(v ?? "")
+          .replace(/^[\s]*[=+@-]/, (t) => (Number.isFinite(+v) ? t : "'" + t))
+          .replaceAll('"', '""') +
+        '"';
+      const rows = [["sample", ...Object.keys(g), ...keys]];
+      for (const i of selected.length ? selected : visible)
+        rows.push([ids[i], ...Object.values(g).map((a) => a[i]), ...keys.map((k) => m[k][i])]);
+      const a = document.createElement("a");
+      a.download = "biowzrd-samples.csv";
+      a.href = URL.createObjectURL(
+        new Blob([rows.map((row) => row.map(safe).join(",")).join("\r\n")], { type: "text/csv" }),
+      );
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    };
+    for (const b of modes)
+      b.onclick = () => {
+        mode = b.textContent;
+        render();
+      };
+    color.onchange = () => {
+      filters();
+      render();
+    };
+    filter.onchange = X.onchange = Y.onchange = $("exClear").onclick = render;
+    filters();
+    render();
+    new ResizeObserver(() => {
+      if (w !== canvas.parentElement.clientWidth) render();
+    }).observe(canvas.parentElement);
+  }
+</script>

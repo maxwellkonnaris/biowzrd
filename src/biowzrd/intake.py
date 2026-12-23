@@ -12,9 +12,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-from . import archives, public, quality, tables, tools
+from . import annotations, archives, public, quality, tables, tools
 
-UNSUPPORTED = set(".exe .bat .cmd .sh .ps1 .html .htm .js .lnk .desktop .app .py .msi .com .scr".split())
+UNSUPPORTED = set(
+    ".exe .bat .cmd .sh .ps1 .html .htm .js .lnk .desktop .app .py .msi .com .scr".split()
+)
 
 
 def record(url, size=None, md5="", name=None):
@@ -77,57 +79,83 @@ def encode(acc):
     kind = "files" if acc.startswith("ENCFF") else "experiments"
     d = metadata(f"https://www.encodeproject.org/{kind}/{acc}/?format=json")
     rows = [d] if kind == "files" else d["files"]
-    return "ENCODE", [
-        record("https://www.encodeproject.org" + f["href"], f["file_size"], f["md5sum"])
-        for f in rows
-        if f.get("status") == "released" and not f.get("restricted") and f.get("href")
-    ]
+    return (
+        "ENCODE",
+        [
+            record("https://www.encodeproject.org" + f["href"], f["file_size"], f["md5sum"])
+            for f in rows
+            if f.get("status") == "released" and not f.get("restricted") and f.get("href")
+        ],
+        d,
+    )
 
 
 def gdc(acc):
     uid = acc.split(":")[-1].lower()
     base = "https://api.gdc.cancer.gov/"
-    d = metadata(base + "files/" + uid + "?fields=access,file_name,file_size,md5sum")["data"]
+    d = metadata(
+        base + "files/" + uid + "?expand=cases.project,cases.samples,analysis,associated_entities"
+    )["data"]
     if d.get("access") != "open":
         raise ValueError("This GDC file is not open access")
-    return "GDC", [record(base + "data/" + uid, d["file_size"], d["md5sum"], d["file_name"])]
+    return "GDC", [record(base + "data/" + uid, d["file_size"], d["md5sum"], d["file_name"])], d
 
 
 def biostudies(acc):
     base = "https://www.ebi.ac.uk/biostudies/"
     d = metadata(base + "api/v1/studies/" + acc)
-    return "BioStudies / ArrayExpress", [
-        record(base + "files/" + acc + "/" + quote(f["path"]), f["size"])
-        for f in deposited_files(d["section"])
-    ]
+    return (
+        "BioStudies / ArrayExpress",
+        [
+            record(base + "files/" + acc + "/" + quote(f["path"]), f["size"])
+            for f in deposited_files(d["section"])
+        ],
+        d,
+    )
 
 
 def zenodo(acc):
     d = metadata("https://zenodo.org/api/records/" + acc.split(":")[1])
-    return "Zenodo", [
-        record(f["links"]["self"], f["size"], f["checksum"].removeprefix("md5:"), Path(f["key"]).name)
-        for f in d["files"]
-        if Path(f["key"]).suffix.lower() not in UNSUPPORTED
-    ]
+    return (
+        "Zenodo",
+        [
+            record(
+                f["links"]["self"], f["size"], f["checksum"].removeprefix("md5:"), Path(f["key"]).name
+            )
+            for f in d["files"]
+            if Path(f["key"]).suffix.lower() not in UNSUPPORTED
+        ],
+        d,
+    )
 
 
 def figshare(acc):
     d = metadata("https://api.figshare.com/v2/articles/" + acc.split(":")[1])
-    return "Figshare", [
-        record(f["download_url"], f["size"], f["computed_md5"], f["name"])
-        for f in d["files"]
-        if not f.get("is_link_only") and Path(f["name"]).suffix.lower() not in UNSUPPORTED
-    ]
+    return (
+        "Figshare",
+        [
+            record(f["download_url"], f["size"], f["computed_md5"], f["name"])
+            for f in d["files"]
+            if not f.get("is_link_only") and Path(f["name"]).suffix.lower() not in UNSUPPORTED
+        ],
+        d,
+    )
 
 
 def resolve(source, build):
     acc = source.upper()
     if re.fullmatch(r"GSE\d+", acc):
         files = public.geo(acc, "data", build)["files"]
-        return "GEO", [record(url, name=name) for name, url in files.items()]
+        return "GEO", [record(url, name=name) for name, url in files.items()], {}
     if re.fullmatch(r"(?:[DES]R[RPXS]|PRJ(?:NA|EB|DB)|SAM[NED][A-Z]?)\d+", acc):
-        entries = archives.transfer_rows(archives.ena([acc]), "data")
-        return "INSDC via ENA", [record(url, size, md5) for url, _, md5, size in entries]
+        runs = list(archives.ena([acc], full=True))
+        selected = [r for r in runs if r["fastq_ftp"]]
+        entries = archives.transfer_rows(selected, "data") if selected else []
+        return (
+            "INSDC via ENA",
+            [record(url, size, md5) for url, _, md5, size in entries],
+            {"runs": runs},
+        )
     if re.fullmatch(r"ENC(?:SR|FF)[A-Z0-9]{6}", acc):
         return encode(acc)
     if re.fullmatch(r"(GDC:)?[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}", acc):
@@ -142,7 +170,7 @@ def resolve(source, build):
         parts = public_url(source)
         if parts.query or parts.fragment:
             raise ValueError("Use a stable public HTTPS file URL without tokens or query parameters")
-        return parts.hostname, [record(source)]
+        return parts.hostname, [record(source)], {}
     raise ValueError("Enter an archive ID, zenodo:ID, figshare:ID or a direct public HTTPS file link")
 
 
@@ -162,7 +190,9 @@ def public_url(url):
 
 def connect(host):
     # Use the checked address for the connection, and the original host for TLS.
-    ips = [ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
+    ips = [
+        ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    ]
     if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
         raise ValueError("The download host must resolve to public addresses")
     for ip in sorted(set(ips), key=lambda ip: ip.version):
@@ -222,18 +252,22 @@ def retrieve(item, folder):
             raise ValueError(f"Download incomplete or checksum mismatch for {item['file']}")
 
 
-def get(source, output, build=public.BUILDS[0], execute=False, plan_id=None):
+def get(source, output, build=public.BUILDS[0], execute=False, plan_id=None, metadata_only=False):
     source = normalize(source)
     try:
-        provider, items = resolve(source, build)
+        provider, items, raw = resolve(source, build)
     except (TypeError, KeyError, AttributeError) as exc:
         raise ValueError("Archive metadata did not contain a usable public file list") from exc
-    if not items or len({r["file"].casefold() for r in items}) != len(items):
+    if (not items and not (raw and metadata_only)) or len({r["file"].casefold() for r in items}) != len(
+        items
+    ):
         raise ValueError(
             "No public files or ambiguous filenames. Choose a single file ID or direct URL."
         )
     items.sort(key=lambda r: r["file"])
-    token = hashlib.sha256(json.dumps([provider, items], sort_keys=True).encode()).hexdigest()
+    token = hashlib.sha256(
+        json.dumps([source, provider, items, metadata_only], sort_keys=True).encode()
+    ).hexdigest()
     size = sum(r["bytes"] or 0 for r in items)
     if not execute:
         return dict(
@@ -243,22 +277,46 @@ def get(source, output, build=public.BUILDS[0], execute=False, plan_id=None):
             files=len(items),
             bytes=size or None,
             names=[r["file"] for r in items[:10]],
+            listing=items,
+            metadata_only=metadata_only,
             output=str(output),
         )
     if plan_id and plan_id != token:
         raise ValueError("The archive listing changed. Preview the download again.")
     with tools.workdir(output) as root:
-        if size > shutil.disk_usage(root).free:
+        if not metadata_only and size > shutil.disk_usage(root).free:
             raise ValueError("Insufficient free space for this download")
         data = root / "data"
         manifest = root / "downloads.tsv"
-        tables.write_rows(manifest, items)
-        if provider == "GEO":
+        if items:
+            tables.write_rows(manifest, items)
+        downloaded = items
+        if metadata_only:
+            downloaded = [
+                r
+                for r in items
+                if (provider == "GEO" and r["file"] == "series.txt.gz")
+                or (
+                    provider == "BioStudies / ArrayExpress"
+                    and r["file"].endswith((".idf.txt", ".sdrf.txt"))
+                )
+            ]
+            data.mkdir()
+            for item in downloaded:
+                if provider == "GEO":
+                    public.fetch(item["url"], data / item["file"])
+                else:
+                    retrieve(item, data)
+            manifest = None
+        elif provider == "GEO":
             public.geo(source, data, build, execute=True)
             manifest = None
         else:
             data.mkdir()
             for item in items:
                 retrieve(item, data)
-        result = quality.quality(root / "quality", directory=data, manifest=manifest)
-        return dict(result, provider=provider, downloaded=len(items), data=str(data))
+        archive = annotations.capture(provider, source, items, raw, data, metadata_only)
+        result = quality.quality(root / "quality", directory=data, manifest=manifest, archive=archive)
+        return dict(
+            result, provider=provider, available=len(items), downloaded=len(downloaded), data=str(data)
+        )

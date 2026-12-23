@@ -224,9 +224,9 @@ def test_midscan_change(tmp_path, monkeypatch):
     put(d / "a.fq", "@x\nAG\n+\nII\n")
     original = qc_metrics.read_group
 
-    def changed(paths):
+    def changed(paths, **kwargs):
         put(d / "late.fq", "@x\nGG\n+\nII\n")
-        return original(paths)
+        return original(paths, **kwargs)
 
     monkeypatch.setattr(qc_metrics, "read_group", changed)
     with pytest.raises(ValueError, match="changed"):

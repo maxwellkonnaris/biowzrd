@@ -2,6 +2,10 @@
 
 Start in **Start here → Check a folder → Open quality demo → Open report**. Click **LIB-10**. Its raw Q30, retained reads and library size differ from most of the synthetic cohort. The drawer shows the source of each measurement and both mate profiles. Select **Files** to inspect the saved digests. Use **Export view** to save your current filtered preview.
 
+## Explore the data
+
+The [sample explorer](explore.md) uses full sample columns for distributions, scatterplots and heatmaps. The **Splicing & strand** tab appears with supported STAR or RSeQC outputs. Open a sample to inspect its metadata, read distributions and cycle profiles.
+
 ## Review a download
 
 Run from the universal bundle or replace **python biowzrd.pyz** with the installed **biowzrd** command. Use a dedicated study folder and a new output location outside it. The scanner reads complete files, so expect substantial disk I/O on large studies. It performs no network requests and never rewrites, quarantines or removes inputs.

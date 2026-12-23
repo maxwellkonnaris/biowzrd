@@ -12,9 +12,13 @@ from . import __version__, reads, tables
 from .tools import workdir
 
 
-def studio(destination, data=None):
-    page = "quality.html" if data and data.get("kind") == "quality" else "studio.html"
+def studio(destination, data=None, plot=None):
+    page = "quality.html" if data and data.get("kind") in ("quality", "compare") else "studio.html"
     template = files("biowzrd").joinpath(page).read_text(encoding="utf8")
+    if page == "quality.html":
+        fragment = files("biowzrd").joinpath("explore.html").read_text(encoding="utf8")
+        template = template.replace("<!--EXPLORER-->", fragment)
+        data = dict(data, plot=plot or {})
     payload = (
         json.dumps(data, allow_nan=False, ensure_ascii=True)
         .replace("<", r"\u003c")
@@ -26,7 +30,7 @@ def studio(destination, data=None):
     return {"output": str(destination)}
 
 
-def save(root, kind, title, summary, sections, notes, options=None, *, previews=()):
+def save(root, kind, title, summary, sections, notes, options=None, *, previews=(), plot=None):
     payload = {
         "schema_version": 1,
         "kind": kind,
@@ -46,10 +50,12 @@ def save(root, kind, title, summary, sections, notes, options=None, *, previews=
         n = tables.write_rows(root / filename, records)
         preview = []
         with_rows = tables.rows(root / filename)
-        limit = 2500 if kind == "quality" else 500
+        limit = 2500 if kind in ("quality", "compare") else 500
         for item in islice(with_rows, limit):
             if len(preview) * min(80, len(item)) >= (60000 if kind == "quality" else 12000):
                 break
+            if name in ("annotations","runs"):
+                item = {k:v for k,v in item.items() if "contact" not in k.lower()}
             preview.append(dict(islice(item.items(), 80)))
             column_count = len(item)
         with_rows.close()
@@ -57,7 +63,7 @@ def save(root, kind, title, summary, sections, notes, options=None, *, previews=
     payload["sections"].extend(previews)
     with tables.output(root / "report.json") as f:
         json.dump(payload, f, ensure_ascii=False, allow_nan=False, indent=2)
-    studio(root / "report.html", payload)
+    studio(root / "report.html", payload, plot)
     digests = {
         p.name: reads.fingerprint(p)
         for p in sorted(root.iterdir())

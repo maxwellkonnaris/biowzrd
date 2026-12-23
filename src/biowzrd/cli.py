@@ -15,6 +15,7 @@ from . import (
     archives,
     assays,
     automation,
+    compare,
     expression,
     importers,
     inspectors,
@@ -86,7 +87,30 @@ def parser():
     c.add_argument(
         "--execute", action="store_true", help="Download the listed files and run quality checks"
     )
+    c.add_argument(
+        "--metadata-only",
+        action="store_true",
+        help="Save archive records and inventory without bulk files. GEO retrieves the Series Matrix.",
+    )
     c.add_argument("--plan-id", help="Require the same file list as a previous preview")
+    out(c)
+    c = cmd(
+        "compare",
+        "Compare verified study folders or quality reports. Each sample retains its study label.",
+        "--studies study-a study-b -o comparison",
+    )
+    c.add_argument(
+        "--studies",
+        required=True,
+        type=Path,
+        nargs="+",
+        help="Two or more completed download or quality folders, one per line",
+    )
+    c.add_argument(
+        "--counts-pca",
+        action="store_true",
+        help="Use compatible downloaded count matrices for PCA. Confirm identical feature definitions and reference builds first.",
+    )
     out(c)
     c = cmd(
         "quality",
@@ -305,7 +329,9 @@ def parser():
     c.add_argument("--sha256", help="Expected SHA-256 of the first input file")
     c = cmd("inventory", "Summarize a folder of plain, gzip or bzip2 reads.", "reads -o inventory.tsv")
     c.add_argument("directory", type=Path)
-    c.add_argument("--names-only", action="store_true", help="Group files without reading the contents.")
+    c.add_argument(
+        "--names-only", action="store_true", help="Group files without reading the contents."
+    )
     out(c)
     c = cmd(
         "prepare",
@@ -510,7 +536,9 @@ def parser():
     c = cmd("schema", "Print JSON tool definitions for automation.", "counts")
     c.add_argument("tool", nargs="?")
     c = cmd(
-        "request", "Read one JSON tool call or an array of calls. Defaults to stdin.", "jobs.json --plan"
+        "request",
+        "Read one JSON tool call or an array of calls. Defaults to stdin.",
+        "jobs.json --plan",
     )
     c.add_argument("path", nargs="?", default="-")
     c.add_argument(
@@ -549,6 +577,7 @@ def dispatch(a):
     cmd = a.command
     handlers = {
         "get": intake.get,
+        "compare": compare.compare,
         "quality": quality.quality,
         "geo": public.geo,
         "geo-import": public.geo_import,

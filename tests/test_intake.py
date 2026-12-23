@@ -65,7 +65,7 @@ def test_read_archives(acc, tmp_path, monkeypatch):
         fastq_bytes=str(len(raw)),
         fastq_md5=hashlib.md5(raw, usedforsecurity=False).hexdigest(),
     )
-    monkeypatch.setattr(intake.archives, "ena", lambda ids: [item])
+    monkeypatch.setattr(intake.archives, "ena", lambda ids, **kwargs: [item])
     out = tmp_path / "study"
     plan = intake.get(acc, out)
     assert plan["bytes"] == len(raw)
