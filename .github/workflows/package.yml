@@ -9,7 +9,7 @@ on:
       mac_runner:
         description: macOS test runner
         type: choice
-        default: macos-15-intel
+        default: macos-latest
         options:
           - macos-15-intel
           - macos-latest
@@ -56,7 +56,7 @@ jobs:
         include:
           - { os: ubuntu-latest, python: "3.10" }
           - { os: ubuntu-latest, python: "3.13" }
-          - os: ${{ inputs.mac_runner || 'macos-15-intel' }}
+          - os: ${{ inputs.mac_runner || 'macos-latest' }}
             python: "3.13"
           - { os: windows-latest, python: "3.13" }
     runs-on: ${{ matrix.os }}
@@ -105,7 +105,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - ${{ inputs.mac_runner || 'macos-latest' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

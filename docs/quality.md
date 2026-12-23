@@ -1,6 +1,6 @@
 # Study quality
 
-Start in **Workflows → Study quality → Open quality demo → Open report**. Click **LIB-10**. Its raw Q30, retained reads and library size differ from most of the synthetic cohort. The drawer shows the source of each measurement and both mate profiles. Select **Files** to inspect the saved digests. Use **Export view** to save your current filtered preview.
+Start in **Start here → Check a folder → Open quality demo → Open report**. Click **LIB-10**. Its raw Q30, retained reads and library size differ from most of the synthetic cohort. The drawer shows the source of each measurement and both mate profiles. Select **Files** to inspect the saved digests. Use **Export view** to save your current filtered preview.
 
 ## Review a download
 

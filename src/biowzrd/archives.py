@@ -69,8 +69,13 @@ def ena(accessions):
 
 
 def transfers(manifest, directory):
+    records = rows(manifest, ["run_accession", "fastq_ftp", "fastq_md5", "fastq_bytes"])
+    yield from transfer_rows(records, directory)
+
+
+def transfer_rows(records, directory):
     seen = set()
-    for row in rows(manifest, ["run_accession", "fastq_ftp", "fastq_md5", "fastq_bytes"]):
+    for row in records:
         run = row["run_accession"]
         if not re.fullmatch("[DES]RR[0-9]+", run):
             raise ValueError(f"Unexpected run accession: {run!r}")

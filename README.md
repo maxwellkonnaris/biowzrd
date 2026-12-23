@@ -1,23 +1,24 @@
 # biowzrd
 
-Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 50-tool catalog.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 51-tool catalog.
 
-**0.7.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.7.0rc2** · Python 3.10+ · GPL-3.0-only
 
-## Check what you downloaded
+## Download and check a study
 
-Choose **Study quality → Open quality demo → Open report**. Select a sample to see its original measurements, source files, per-cycle quality and reasons for review. After a GEO or ENA download, choose **Review study quality** to check your own folder. No extra software is required for this audit.
+1. Paste a public study ID or file link into **Download and check**. Try **GSE52778** for the human airway example.
+2. Select **Preview download**. Check the file count, size when available and destination.
+3. Choose **Download and check → Open report**. The files stay on your computer.
+
+Already have files? Choose **Check a folder**. To try it offline, choose **Open quality demo** and inspect library **LIB-10**.
+
+[Supported archives and file links](docs/public-studies.md) · [How to interpret quality flags](docs/quality.md)
 
 ~~~sh
-python biowzrd.pyz quality --demo -o quality-example
-python biowzrd.pyz quality --directory study --manifest runs.tsv -o quality-report
+python biowzrd.pyz get GSE52778 --execute -o airway
 ~~~
 
-[Study quality guide](docs/quality.md) covers digest verification, FastQC, fastp, STAR, featureCounts, MultiQC imports, matched comparisons, count profiles and quality gates. Expect a complete file inventory, an offline dashboard and machine-readable evidence. The audit never removes a sample.
-
-## Start with a public study
-
-Open the workbench and choose **Preview GEO study → Prepare download → Download and import**. Review the transfer before confirming. The example retrieves [GSE52778](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778) from NCBI. Open the report to inspect sample annotations and library sizes. Choose **Select a cohort** to pick treatments, **Analyze counts** for a descriptive report, or **Run from source files** for an offline replayable workflow. [Follow the worked example](docs/public-studies.md).
+The study files are in **airway/data/**. Open **airway/quality/report.html**. Omit **--execute** to preview only.
 
 Have your own files? Import GDC STAR counts, Salmon, kallisto or RSEM tables. Review FastQC flags, compare peak coverage, or summarize genotype calls and methylation. These tools consume existing study products. They do not perform alignment, peak detection or variant calling.
 
@@ -34,7 +35,7 @@ Open **first-run/report.html**. Expect three stages and 38 files compared during
 
 ## Run the complete workbench
 
-Download a standalone archive from [Package and test](https://github.com/maxwellkonnaris/biowzrd/actions/workflows/package.yml) for Linux x64, Windows x64 or Intel macOS. Extract the archive and the ZIP inside it. Open **biowzrd** or **biowzrd.exe** in a writable folder and click **Run example → Open report**. The application creates **biowzrd-workspace** beside the executable. Put study files there, or select an existing project with **biowzrd workbench --workspace my-study**. These prerelease builds are unsigned. GitHub may require sign-in for workflow artifacts.
+Download a standalone archive from [Package and test](https://github.com/maxwellkonnaris/biowzrd/actions/workflows/package.yml) for Linux x64, Windows x64 or macOS. Extract the archive and the ZIP inside it. Open **biowzrd** or **biowzrd.exe** in a writable folder and click **Preview GEO study → Download and check → Open report**. The application creates **biowzrd-workspace** beside the executable. Put study files there, or select an existing project with **biowzrd workbench --workspace my-study**. These prerelease builds are unsigned. GitHub may require sign-in for workflow artifacts.
 
 The universal **biowzrd** artifact also runs from one Python file with Python 3.10 or newer.
 
@@ -70,7 +71,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.7.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.7.0rc2-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

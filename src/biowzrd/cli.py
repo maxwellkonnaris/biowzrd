@@ -18,6 +18,7 @@ from . import (
     expression,
     importers,
     inspectors,
+    intake,
     matrix,
     pipelines,
     public,
@@ -70,6 +71,23 @@ def parser():
     def threads(c):
         c.add_argument("-t", "--threads", type=positive, default=1, help="Worker threads (default: 1)")
 
+    c = cmd(
+        "get",
+        "Enter a study ID or a public HTTPS file link. Preview the files, then download and check them together.",
+        "GSE52778 --execute -o airway",
+    )
+    c.add_argument("source", help="Study ID or public file URL")
+    c.add_argument(
+        "--build",
+        choices=public.BUILDS,
+        default=public.BUILDS[0],
+        help="Genome build for GEO counts only",
+    )
+    c.add_argument(
+        "--execute", action="store_true", help="Download the listed files and run quality checks"
+    )
+    c.add_argument("--plan-id", help="Require the same file list as a previous preview")
+    out(c)
     c = cmd(
         "quality",
         "Audit a study folder, verify downloads and compare sample quality across tools. Save the report outside the input folder.",
@@ -522,6 +540,7 @@ def demo(folder):
 def dispatch(a):
     cmd = a.command
     handlers = {
+        "get": intake.get,
         "quality": quality.quality,
         "geo": public.geo,
         "geo-import": public.geo_import,

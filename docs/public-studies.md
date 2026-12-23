@@ -1,10 +1,30 @@
 # From a public study to a replayable report
 
+## Download and check
+
+Paste a study ID or public data link on the first screen. Choose **Preview download** to review the number of files, their combined size when known and up to ten example names. **Download and check** retrieves the complete listed set. Choose a single run or file ID to limit a large download. The browser rechecks the file list before starting. No portal passwords or private links are needed.
+
+| Archive | What to enter | What downloads |
+| --- | --- | --- |
+| NCBI GEO | GSE52778 or a GEO Series page | Available raw gene counts and one Series Matrix for the selected build |
+| NCBI SRA, EMBL-EBI ENA, DDBJ DRA | Run, experiment, study or BioProject ID, such as SRR1039508, ERR…, DRR… or PRJNA… | Public FASTQ files indexed by ENA through the [INSDC collaboration](https://www.insdc.org/) |
+| ENCODE | ENCSR experiment or ENCFF file accession | Released, unrestricted files |
+| [GDC](https://docs.gdc.cancer.gov/API/Users_Guide/Downloading_Files/) | Open file UUID or GDC file page | One open file. Standard GDC STAR gene count tables also receive depth and detection checks. |
+| [BioStudies and ArrayExpress](https://www.ebi.ac.uk/biostudies/help) | E-MTAB or S-series study ID | Deposited files. Follow linked run accessions separately for reads held elsewhere. |
+| Zenodo and Figshare | zenodo:ID, figshare:ID or a public record page | Public deposited data files with available provider digests |
+| Other public stores | Direct HTTPS file URL, s3://bucket/key or gs://bucket/key | One public object, up to 2 GiB when no archive size is available |
+
+Use direct file links without query strings, sign-in, tokens or temporary credentials. Web pages, restricted repositories, portal-specific clients and all archive-specific formats are outside this shared download path. Availability depends on indexing and the archive. A file inventory is always generated after a successful transfer. Only [supported inputs](quality.md) get sample-level measurements. Local hashes protect later comparisons. They do not prove agreement with an archive that supplies no checksum.
+
+The CLI equivalent is **biowzrd get GSE52778 -o airway** for a preview. Repeat with **--execute** to retrieve the data. Automated callers can pass the preview's **plan_id** as **--plan-id** to reject a changed listing. Use **--allow-transfer** when executing a JSON transfer request.
+
+Inside the output, **downloads.tsv** records the planned files, **data/** holds the downloads and **quality/report.html** is the dashboard. Keep all three. Interrupted runs retain an INCOMPLETE marker. Choose a fresh destination when retrying.
+
 ## Try a real RNA sequencing study
 
-In the workbench, choose **Preview GEO study**, review the proposed files in **Result JSON**, then choose **Prepare download → Download and import** and confirm. This example uses [GSE52778](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778), a study of human airway smooth muscle cells. For another study, use **Get GEO counts**, change the accession and choose the genome build listed by GEO.
+Choose **Preview GEO study → Download and check** for [GSE52778](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778), a study of human airway smooth muscle cells. Use **Open report** for the quality dashboard. Open **data/report.html** to review the original import.
 
-**Open report** shows which samples have counts, their library sizes and the submitted annotations. The example files tested here contain 16 samples and 39,376 feature rows. The count table and Series Matrix are joined by GSM accession, regardless of column order. Any metadata-only samples appear in **excluded.tsv**. A count column without metadata stops the import.
+The import report shows which samples have counts, their library sizes and the submitted annotations. The example files tested here contain 16 samples and 39,376 feature rows. The count table and Series Matrix are joined by GSM accession, regardless of column order. Any metadata-only samples appear in **excluded.tsv**. A count column without metadata stops the import.
 
 Choose **Select a cohort**, pick **trait_treatment**, and check **Untreated** and **Dexamethasone**. There should be four of each. The picker appears when the complete sample sheet fits in the report preview. Otherwise enter the exact column name and one value per line. Review **trait_cell line** to confirm that each of the four cell lines has one sample under each treatment. Choose **Analyze counts** and run the bulk recipe for a descriptive report. The RNA study is an example of data handling, with no clinical interpretation.
 

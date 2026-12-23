@@ -157,6 +157,10 @@ class Session:
             code, data = cli.run_one(args)
             output = getattr(args, "output", None)
             if (not code or data.get("code") == "quality_gate") and output and not data.get("plan_only"):
+                if args.command == "get":
+                    if data["provider"] == "GEO":
+                        paths["data/report.json"] = output / "data" / "report.json"
+                    output = output / "quality"
                 paths_to_show = output.iterdir() if output.is_dir() else [output]
                 if args.command in ("pipeline", "replay"):
                     paths_to_show = output.rglob("*")

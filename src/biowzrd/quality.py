@@ -96,7 +96,17 @@ def expected_files(manifest, folder):
                 add(match[2], "sha256", match[1])
     else:
         first = next(tables.rows(manifest), {})
-        if "fastq_ftp" in first:
+        if {"file", "url", "md5", "bytes"} <= first.keys():
+            for row in tables.rows(manifest):
+                name = row["file"]
+                if not name or name in expected or "/" in name or "\\" in name or name.startswith("."):
+                    raise ValueError("Invalid download filename")
+                size = int(row["bytes"]) if row["bytes"] else ""
+                if row["md5"]:
+                    add(name, "md5", row["md5"], size, row["url"])
+                else:
+                    expected[name] = ("", "", size, row["url"])
+        elif "fastq_ftp" in first:
             for url, path, md5, size in archives.transfers(manifest, folder):
                 add(path.name, "md5", md5, size, url)
         else:
@@ -123,6 +133,8 @@ def role(path):
         return "FastQC"
     if name == "fastp.json" or name.endswith((".fastp.json", "_report.json")):
         return "fastp"
+    if name.endswith(".rna_seq.augmented_star_gene_counts.tsv"):
+        return "GDC STAR"
     if name.endswith("Log.final.out"):
         return "STAR"
     if name.endswith(".summary"):
@@ -241,7 +253,11 @@ class Study:
     def inventory(self, paths, manifest):
         expected = expected_files(manifest, self.folder) if manifest else {}
         ena = {}
-        if manifest and any(spec[0] == "md5" for spec in expected.values()):
+        if (
+            manifest
+            and any(spec[0] == "md5" for spec in expected.values())
+            and "run_accession" in next(tables.rows(manifest), {})
+        ):
             for row in tables.rows(manifest, ["run_accession"]):
                 run = row["run_accession"]
                 if run in ena:
@@ -297,10 +313,12 @@ class Study:
                 bytes=n,
                 sha256=sha.hexdigest(),
                 observed=actual if spec else "",
-                integrity="Matched" if spec else "Unlisted" if manifest else "Recorded",
+                integrity="Matched" if digest else "Unlisted" if manifest and not spec else "Recorded",
             )
-            if (spec and (actual != digest or (size != "" and size != n))) or (
-                name in receipts and receipts[name][1] != sha.hexdigest()
+            if (
+                (digest and actual != digest)
+                or (size != "" and size != n)
+                or (name in receipts and receipts[name][1] != sha.hexdigest())
             ):
                 item["integrity"] = "Mismatch"
                 self.flag(
@@ -406,6 +424,33 @@ class Study:
                 file=path.name,
             )
 
+    def collect_counts(self, counts, similarity):
+        source = (
+            counts.resolve().relative_to(self.folder).as_posix()
+            if counts.resolve().is_relative_to(self.folder)
+            else counts.name
+        )
+        try:
+            matrix, self.pairs = qc_metrics.count_metrics(counts, similarity)
+            for pair in self.pairs:
+                if pair["hellinger"] < 1e-12:
+                    for sample, other in [
+                        (pair["sample"], pair["other"]),
+                        (pair["other"], pair["sample"]),
+                    ]:
+                        self.flag(
+                            "Review",
+                            "Identical composition",
+                            other,
+                            "Check sample assignments and possible technical replicates.",
+                            sample,
+                            source,
+                        )
+            for sample, values in matrix.items():
+                self.measure(sample, values, source)
+        except ERRORS as exc:
+            self.invalid(source, exc)
+
     def collect(self, paths):
         fastqc = defaultdict(Counter)
         fq_sources = defaultdict(list)
@@ -462,6 +507,17 @@ class Study:
                         ),
                         name,
                     )
+                elif kind == "GDC STAR":
+                    from .expression import star_rows
+
+                    values = [v[0] for _, v, _ in star_rows(path, "unstranded", {})]
+                    if not values:
+                        raise ValueError("Empty GDC STAR table")
+                    self.measure(
+                        path.name.split(".")[0],
+                        dict(library_size=sum(values), detected=sum(v > 0 for v in values)),
+                        name,
+                    )
                 elif kind == "STAR":
                     self.measure(
                         path.name.removesuffix("Log.final.out").rstrip("._-")
@@ -482,6 +538,9 @@ class Study:
                 dict(fastqc_warn=c["WARN"], fastqc_fail=c["FAIL"]),
                 " | ".join(fq_sources[sample]),
             )
+        self.collect_reads(paths)
+
+    def collect_reads(self, paths):
         for sample, items in self.raw.items():
             data = dict(sorted(items))
             names = " | ".join(name for _, name in items)
@@ -593,6 +652,9 @@ class Study:
                         sample,
                         self.sources[sample, key],
                     )
+        self.compare_groups(groups, z_limit)
+
+    def compare_groups(self, groups, z_limit):
         for label, names in sorted(groups.items()):
             for key in METRICS:
                 vals = {s: self.values[s][key] for s in names if key in self.values[s]}
@@ -708,9 +770,27 @@ class Study:
         return result
 
 
-def quality(
+def quality(output, directory=None, *, demo=False, **options):
+    if not demo:
+        if not directory:
+            raise ValueError("Choose a dedicated study directory or use --demo")
+        return audit(output, Path(directory), **options)
+    if (
+        directory
+        or any(options.get(k) for k in ("manifest", "metadata", "counts", "group", "batch"))
+        or options.get("key", "Sample") != "Sample"
+    ):
+        raise ValueError("Demo generates its own inputs, sample IDs and groups")
+    with tempfile.TemporaryDirectory() as temp:
+        example(Path(temp))
+        options["similarity"] = True
+        return audit(output, Path(temp), demo=True, **options)
+
+
+def audit(
     output,
-    directory=None,
+    folder,
+    *,
     manifest=None,
     metadata=None,
     counts=None,
@@ -731,49 +811,6 @@ def quality(
         or z_limit <= 0
     ):
         raise ValueError("Minimum rates must be in [0, 1] and z-limit must be finite and positive")
-    if demo:
-        if any([directory, manifest, metadata, counts, group, batch]) or key != "Sample":
-            raise ValueError("Demo generates its own inputs, sample IDs and groups")
-        with tempfile.TemporaryDirectory() as temp:
-            folder = Path(temp)
-            example(folder)
-            return scan(
-                folder, output, None, None, None, key, None, limits, z_limit, fail_on, True, None, True
-            )
-    if not directory:
-        raise ValueError("Choose a dedicated study directory or use --demo")
-    return scan(
-        Path(directory),
-        output,
-        manifest,
-        metadata,
-        counts,
-        key,
-        group,
-        limits,
-        z_limit,
-        fail_on,
-        False,
-        batch,
-        similarity,
-    )
-
-
-def scan(
-    folder,
-    output,
-    manifest,
-    metadata,
-    counts,
-    key,
-    group,
-    limits,
-    z_limit,
-    fail_on,
-    demo,
-    batch,
-    similarity,
-):
     if (
         folder.is_symlink()
         or not folder.is_dir()
@@ -816,31 +853,7 @@ def scan(
             study.design.clear()
             study.invalid(metadata.name, exc)
     if counts:
-        source = (
-            counts.resolve().relative_to(folder).as_posix()
-            if counts.resolve().is_relative_to(folder)
-            else counts.name
-        )
-        try:
-            matrix, study.pairs = qc_metrics.count_metrics(counts, similarity)
-            for pair in study.pairs:
-                if pair["hellinger"] < 1e-12:
-                    for sample, other in [
-                        (pair["sample"], pair["other"]),
-                        (pair["other"], pair["sample"]),
-                    ]:
-                        study.flag(
-                            "Review",
-                            "Identical composition",
-                            other,
-                            "Check sample assignments and possible technical replicates.",
-                            sample,
-                            source,
-                        )
-            for sample, values in matrix.items():
-                study.measure(sample, values, source)
-        except ERRORS as exc:
-            study.invalid(source, exc)
+        study.collect_counts(counts, similarity)
     study.collect(paths)
     study.evaluate(group, limits, z_limit)
     settings = dict(
