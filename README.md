@@ -1,8 +1,19 @@
 # biowzrd
 
-Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 37-tool catalog.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 40-tool catalog.
 
-**0.4.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.5.0rc1** · Python 3.10+ · GPL-3.0-only
+
+## Reproducible pipelines
+
+Choose from [16 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 30 external nf-core projects. It can check for updates weekly without changing saved analyses.
+
+~~~sh
+python biowzrd.pyz pipeline -o first-run
+python biowzrd.pyz replay first-run -o replay
+~~~
+
+Open **first-run/report.html**. Expect three stages and 38 files compared during replay. [Read the study design, scale sensitivity and verification guide](docs/pipelines.md).
 
 ## Run the complete workbench
 
@@ -42,7 +53,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.4.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.5.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

@@ -4,6 +4,7 @@ import json
 import secrets
 import threading
 import webbrowser
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -69,6 +70,63 @@ class Session:
         self.jobs = []
         self.exports = {}
 
+    def automatic(self):
+        marker = local(self.root, "biowzrd-weekly-checks.txt")
+        if not marker.exists():
+            return False
+        if (
+            not marker.is_file()
+            or marker.stat().st_size > 4
+            or marker.read_bytes() not in (b"yes", b"no")
+        ):
+            raise ValueError("Unexpected weekly check settings file")
+        return marker.read_bytes() == b"yes"
+
+    def set_automatic(self, value):
+        if type(value) is not bool:
+            raise ValueError("Expected a boolean setting")
+        with self.lock:
+            self.automatic()
+            path = local(self.root, "biowzrd-weekly-checks.txt")
+            if path.exists():
+                path.write_bytes(b"yes" if value else b"no")
+            else:
+                with path.open("xb") as stream:
+                    stream.write(b"yes" if value else b"no")
+        return {"automatic": value}
+
+    def last_check(self):
+        directory = local(self.root, "release-checks")
+        dates = []
+        if directory.is_dir():
+            for path in directory.iterdir():
+                if path.is_symlink() or not path.is_dir() or not (path / "COMPLETE").is_file():
+                    continue
+                try:
+                    stamp = datetime.strptime(path.name, "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
+                if stamp <= datetime.now(timezone.utc):
+                    dates.append(stamp)
+        return max(dates, default=None)
+
+    def check_if_due(self):
+        if self.automatic():
+            last = self.last_check()
+            now = datetime.now(timezone.utc)
+            if last is None or now - last >= timedelta(days=7):
+                return self.start(
+                    {
+                        "request": {
+                            "command": "catalog",
+                            "arguments": {
+                                "online": True,
+                                "output": "release-checks/" + now.strftime("%Y%m%dT%H%M%S"),
+                            },
+                        }
+                    }
+                )
+
     def start(self, body):
         if (
             not isinstance(body, dict)
@@ -99,9 +157,14 @@ class Session:
             code, data = cli.run_one(args)
             output = getattr(args, "output", None)
             if not code and output and not data.get("plan_only"):
-                for path in output.iterdir() if output.is_dir() else [output]:
+                paths_to_show = output.iterdir() if output.is_dir() else [output]
+                if args.command in ("pipeline", "replay"):
+                    paths_to_show = output.rglob("*")
+                for path in paths_to_show:
                     if path.is_file() and not path.is_symlink() and path.name != "COMPLETE":
-                        paths[path.name] = path
+                        paths[path.relative_to(output).as_posix() if output.is_dir() else path.name] = (
+                            path
+                        )
             result = cli.envelope(args.command, code, data)
             json.dumps(result, allow_nan=False)
         except Exception as exc:
@@ -153,16 +216,28 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "POST":
             length = int(self.headers.get("Content-Length", "0"))
             if (
-                route.path != "/api/run"
+                route.path not in ("/api/run", "/api/preferences")
                 or self.headers.get_content_type() != "application/json"
                 or not 0 < length <= 1048576
             ):
                 raise ValueError("Expected a JSON request up to 1 MiB")
             body = json.loads(self.rfile.read(length), object_pairs_hook=automation.unique_fields)
             json.dumps(body, allow_nan=False)
+            if route.path == "/api/preferences":
+                if not isinstance(body, dict) or set(body) != {"automatic"}:
+                    raise ValueError("Invalid preference")
+                return self.reply(session.set_automatic(body["automatic"]))
             return self.reply(session.start(body), 202)
         if route.path == "/api/catalog":
-            return self.reply(dict(automation.catalog(cli.parser()), workspace=str(session.root)))
+            last = session.last_check()
+            return self.reply(
+                dict(
+                    automation.catalog(cli.parser()),
+                    workspace=str(session.root),
+                    automatic=session.automatic(),
+                    last_check=last.isoformat() if last else None,
+                )
+            )
         if route.path == "/api/files":
             folder = local(session.root, params.get("folder", ["."])[0])
             entries = []
@@ -222,6 +297,7 @@ def make_server(workspace, port=0):
 def serve(workspace, no_browser=False, port=0):
     with make_server(workspace, port) as server:
         url = f"http://127.0.0.1:{server.server_port}/#{server.session.token}"
+        server.session.check_if_due()
         print(url, flush=True)
         if not no_browser:
             webbrowser.open(url)

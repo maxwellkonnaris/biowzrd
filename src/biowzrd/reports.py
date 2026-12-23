@@ -25,7 +25,7 @@ def studio(destination, data=None):
     return {"output": str(destination)}
 
 
-def save(root, kind, title, summary, sections, notes, options=None):
+def save(root, kind, title, summary, sections, notes, options=None, *, previews=()):
     payload = {
         "schema_version": 1,
         "kind": kind,
@@ -52,10 +52,15 @@ def save(root, kind, title, summary, sections, notes, options=None):
             column_count = len(item)
         with_rows.close()
         payload["sections"].append(dict(name=name, rows=preview, total=n, columns=column_count))
+    payload["sections"].extend(previews)
     with tables.output(root / "report.json") as f:
         json.dump(payload, f, ensure_ascii=False, allow_nan=False, indent=2)
     studio(root / "report.html", payload)
-    digests = {p.name: reads.fingerprint(p) for p in sorted(root.iterdir()) if p.name != "INCOMPLETE"}
+    digests = {
+        p.name: reads.fingerprint(p)
+        for p in sorted(root.iterdir())
+        if p.name != "INCOMPLETE" and p.is_file()
+    }
     with tables.output(root / "checksums.json") as f:
         json.dump(digests, f, indent=2)
     return {"directory": str(root), "report": str(root / "report.html"), "summary": summary}
@@ -80,7 +85,12 @@ def verify(directory):
             bad.append(name)
     if bad:
         raise ValueError(f"Missing or changed: {', '.join(bad)}")
-    return {"verified": len(data), "directory": str(root)}
+    count = len(data)
+    if "run.lock.json" in data:
+        from .pipelines import check_products
+
+        count += len(check_products(root)["products"])
+    return {"verified": count, "directory": str(root)}
 
 
 def study(directory, output, samples=None, key="Run", hash_inputs=False):

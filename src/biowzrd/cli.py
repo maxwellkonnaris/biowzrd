@@ -17,7 +17,9 @@ from . import (
     importers,
     inspectors,
     matrix,
+    pipelines,
     reads,
+    registry,
     reports,
     tables,
     tools,
@@ -64,13 +66,52 @@ def parser():
     def threads(c):
         c.add_argument("-t", "--threads", type=positive, default=1, help="Worker threads (default: 1)")
 
+    c = cmd(
+        "catalog",
+        "Explore built-in recipes and versioned external workflows. Only --online contacts nf-core.",
+        "--online -o library",
+    )
+    c.add_argument("--query", help="Filter by name or area")
+    c.add_argument(
+        "--online",
+        action="store_true",
+        help="Check nf-core for stable releases and flag changed revisions",
+    )
+    out(c)
+    c = cmd(
+        "pipeline",
+        "Run a local multi-step recipe and save a verified run record.",
+        "--recipe example -o first-run",
+    )
+    c.add_argument(
+        "--recipe",
+        choices=list(pipelines.recipes()),
+        default="example",
+        help="Choose a recipe. Names ending in -da require R and ALDEx3.",
+    )
+    c.add_argument("--inputs", type=Path, help="Folder containing the named recipe inputs")
+    c.add_argument("--spec", type=Path, help="Optional custom JSON steps in place of a preset")
+    c.add_argument("--group", default="Group", help="Sample sheet condition column")
+    c.add_argument("--case", default="B")
+    c.add_argument("--control", default="A")
+    c.add_argument("--pair", help="Optional matched subject column")
+    c.add_argument("--gamma", type=float, default=0.5, help="ALDEx3 clr.sm log2 scale uncertainty")
+    c.add_argument("--draws", type=positive, default=2000)
+    c.add_argument("--seed", type=positive, default=42)
+    out(c)
+    c = cmd(
+        "replay", "Check a completed pipeline and repeat it in a fresh folder.", "first-run -o repeated"
+    )
+    c.add_argument("directory", type=Path, help="Original completed pipeline directory")
+    c.add_argument("--inputs", type=Path, help="Same input files, optionally in a new location")
+    out(c)
     c = cmd("workbench", "Open the complete local tool catalog in a browser.")
     c.add_argument("--workspace", type=Path, default=Path.cwd())
     c.add_argument("--no-browser", action="store_true")
     c.add_argument("--port", type=int, default=0)
     c = cmd(
         "analyze",
-        "Combine counts, sample metadata, read quality and optional group tests in one report.",
+        "Combine counts, sample metadata, read quality and optional ALDEx3 tests in one report.",
         "--demo -o example-study",
     )
     c.add_argument("--counts", type=Path, help="Feature rows and one integer count column per sample")
@@ -83,7 +124,7 @@ def parser():
     c.add_argument("--case", help="Group of interest for a two-group comparison")
     c.add_argument("--control", help="Reference group")
     c.add_argument("--pair", help="Optional subject ID column for paired comparisons")
-    c.add_argument("--pseudocount", type=float, help="Positive offset for CLR and group tests")
+    c.add_argument("--pseudocount", type=float, help="Positive offset for descriptive CLR only")
     c.add_argument(
         "--min-samples",
         type=positive,
@@ -95,8 +136,9 @@ def parser():
     )
     c.add_argument("--pca", action="store_true", help="Principal components with NumPy")
     c.add_argument("--hash-inputs", action="store_true", help="Record SHA-256 for each read file")
+    c.add_argument("--draws", type=positive, default=2000, help="ALDEx3 Monte Carlo draws")
     c.add_argument(
-        "--permutations", type=positive, default=999, help="Maximum assignments for group tests"
+        "--gamma", type=float, default=0.5, help="ALDEx3 clr.sm scale uncertainty on the log2 scale"
     )
     c.add_argument("--seed", type=positive, default=42)
     c.add_argument("--demo", action="store_true", help="Use synthetic data instead of your files")
@@ -375,6 +417,9 @@ def demo(folder):
 
 def dispatch(a):
     cmd = a.command
+    if cmd in ("catalog", "pipeline", "replay"):
+        fn = {"catalog": registry.catalog, "pipeline": pipelines.run, "replay": pipelines.replay}[cmd]
+        return fn(**{k: v for k, v in vars(a).items() if k not in ("command", "json")})
     if cmd == "workbench":
         from .workbench import serve
 
@@ -504,6 +549,8 @@ def run_one(args):
             }
         return 0, result
     except ImportError as e:
+        if "ALDEx3" in str(e):
+            return 2, dict(code="missing_dependency", message=str(e))
         extra = {
             "tree": "tree",
             "tokenize": "ml",

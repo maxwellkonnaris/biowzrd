@@ -66,7 +66,7 @@ An ENA or HMP transfer requires both **execute** set to true and **--allow-trans
 Install the optional Python adapter in a dedicated environment. In the extracted package folder run
 
 ~~~sh
-python -m pip install "biowzrd-0.4.0rc1-py3-none-any.whl[mcp]"
+python -m pip install "biowzrd-0.5.0rc1-py3-none-any.whl[mcp]"
 biowzrd-mcp --workspace /absolute/path/to/approved-data
 ~~~
 

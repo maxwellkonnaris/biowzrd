@@ -75,6 +75,9 @@ jobs:
       - name: Test the actual distributions without optional dependencies
         shell: bash
         run: |
+          python dist/biowzrd.pyz pipeline -o workflow-test
+          python dist/biowzrd.pyz replay workflow-test -o workflow-replay
+          python dist/biowzrd.pyz catalog -o offline-library
           python dist/biowzrd.pyz analyze --demo -o integrated
           python dist/biowzrd.pyz verify integrated
           python dist/biowzrd.pyz demo -o example
@@ -122,6 +125,9 @@ jobs:
           python -m PyInstaller --onefile --name biowzrd --distpath native --collect-data biowzrd --collect-data Bio --hidden-import biowzrd.workbench src/biowzrd/__main__.py
           native/biowzrd analyze --demo --pca -o native-example
           native/biowzrd verify native-example
+          native/biowzrd catalog -o catalog
+          native/biowzrd pipeline -o study
+          native/biowzrd replay study -o rerun
           native/biowzrd tokenize native-example/S01_R1.fq -o native-model.json
           native/biowzrd theme -o native-theme.R
           native/biowzrd schema > native/tools.json

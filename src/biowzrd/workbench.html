@@ -443,12 +443,20 @@
       <header>
         <button id="menu">Tools</button><strong id="status">Local workspace</strong>
         <div id="location"></div>
+        <button id="live" title="Query the current nf-core release catalog">Live catalog ↗</button>
         <button id="history">Runs (0)</button>
       </header>
       <article>
         <div class="eyebrow" id="category"></div>
         <h1 id="title">Workbench</h1>
         <p id="description"></p>
+        <section id="weekly" hidden>
+          <div class="bar">
+            <h2>Release checks</h2>
+            <label class="row"><input type="checkbox" id="automatic" /> Check weekly on launch</label>
+          </div>
+          <p id="lastCheck"></p>
+        </section>
         <div id="error" role="alert" hidden></div>
         <section id="example" hidden>
           <svg viewBox="0 0 360 110" fill="none" stroke="#70bda6" id="waves"></svg>
@@ -530,6 +538,7 @@
         timer,
         previewUrl;
       const groups = {
+        Workflows: "pipeline replay catalog",
         Analysis: "analyze counts cells enrich featurecounts combine tree",
         "Find public data": "search discover runs download pubmed mgnify mgrast kegg hmp",
         "Reads & quality": "study inspect validate inventory qc fastp-report kmers profile counts-16s",
@@ -537,6 +546,9 @@
         "Models & utilities": "tokenize embed verify doctor theme studio demo",
       };
       const names = {
+        pipeline: "Run a pipeline",
+        replay: "Replay a run",
+        catalog: "Workflow library",
         analyze: "Study analysis",
         counts: "Feature counts",
         cells: "Single-cell QC",
@@ -658,6 +670,7 @@
       }
       function choose(t, values = {}) {
         active = t;
+        $("weekly").hidden = t.name !== "catalog";
         inputs = {};
         $("rail").classList.remove("show");
         $("error").hidden = $("results").hidden = true;
@@ -674,7 +687,11 @@
             "p",
             [
               t.network ? "This tool can contact a public service. Review your inputs before running." : "",
-              t.external ? "Requires separately installed software. See Check installation." : "",
+              ["pipeline", "analyze", "replay"].includes(t.name)
+                ? "Differential abundance requires R and ALDEx3. Descriptive analyses work without R."
+                : t.external
+                  ? "Requires separately installed software. See Check installation."
+                  : "",
             ].join(" "),
           );
           note.id = "warning";
@@ -685,13 +702,14 @@
           sections = analysis
             ? {
                 "Study files": ["counts", "metadata", "directory", "output"],
-                "Groups & paired comparisons": ["key", "group", "case", "control", "pair", "pseudocount"],
+                "Groups & ALDEx3 comparisons": ["key", "group", "case", "control", "pair", "pseudocount"],
                 "Analysis options": [
                   "distances",
                   "pca",
                   "min_samples",
                   "hash_inputs",
-                  "permutations",
+                  "draws",
+                  "gamma",
                   "seed",
                   "demo",
                 ],
@@ -706,7 +724,7 @@
             let v = values[k];
             if (k === "output" && v == null) {
               const dir =
-                "analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                "pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
                   .split(" ")
                   .includes(t.name);
               const ext =
@@ -718,12 +736,44 @@
           block.append(grid);
           fields.append(block);
         }
+        if (t.name === "pipeline") {
+          const text = el("p");
+          text.style.marginTop = "12px";
+          fields.firstElementChild.after(text);
+          const display = () => {
+            const r = inputs.recipe.value || "example",
+              da = r.endsWith("-da"),
+              base = r.replace(/-da$/, "");
+            const files = {
+              sensitivity: "counts.tsv and samples.tsv. Compares zero, chosen and double gamma",
+              example: "Runs on synthetic data. No input folder is required.",
+              metadata: "samples.tsv",
+              bulk: "counts.tsv and samples.tsv",
+              cohort: "counts.tsv, samples.tsv and reads/",
+              diversity: "counts.tsv and samples.tsv",
+              featurecounts: "featureCounts.txt and samples.tsv",
+              "single-cell": "matrix/ with 10x files, barcodes.tsv and samples.tsv",
+              "read-quality": "reads/ and samples.tsv",
+              "fastp-summary": "qc/ with fastp JSON reports",
+              enrichment: "selected.txt, tested.txt and sets.gmt",
+            };
+            text.textContent =
+              (base === "example" ? "" : "In the input folder, supply ") +
+              files[base] +
+              (da ? " · ALDEx3 only. Check the group labels before running." : "");
+            for (const k of ["group", "case", "control", "pair", "draws", "gamma", "seed"])
+              inputs[k].closest("label").hidden = !da;
+          };
+          inputs.recipe.onchange = display;
+          display();
+        }
         $("submit").textContent = analysis ? "Run analysis →" : "Run tool →";
         window.scrollTo(0, 0);
       }
       function request() {
         const args = {};
         for (const [k, box] of Object.entries(inputs)) {
+          if (box.closest("label").hidden) continue;
           const s = active.inputSchema.properties[k],
             v = box.value.trim();
           if (s.type === "boolean") {
@@ -759,7 +809,7 @@
         jobs = await api("jobs");
         $("history").textContent = "Runs (" + jobs.length + ")";
         const busy = jobs[0]?.state === "running";
-        $("try").disabled = $("submit").disabled = busy;
+        $("live").disabled = $("try").disabled = $("submit").disabled = busy;
         if (busy) timer = setTimeout(poll, 650);
         const job = jobs.find((j) => j.id === chosen);
         if (job && job.command === active.name) show(job);
@@ -785,7 +835,7 @@
         for (const f of [...(j.files || [])].sort(
           (a, b) => Number(a.endsWith(".fq")) - Number(b.endsWith(".fq")),
         ))
-          $("exports").append(button(f, async () => download(await get(f), f)));
+          $("exports").append(button(f, async () => download(await get(f), f.replaceAll("/", "-"))));
       }
       function pick(path) {
         target.value = target.tagName === "TEXTAREA" && target.value ? target.value + "\n" + path : path;
@@ -844,6 +894,24 @@
       document.addEventListener("click", (e) => {
         if (!e.target.closest("aside,#menu")) $("rail").classList.remove("show");
       });
+      $("live").onclick = () => {
+        choose(
+          catalog.find((t) => t.name === "catalog"),
+          { online: true },
+        );
+        run(request());
+      };
+      $("automatic").onchange = async () => {
+        try {
+          await api("preferences", { automatic: $("automatic").checked });
+          $("lastCheck").textContent = $("automatic").checked
+            ? "Enabled for this workspace. Checks run at startup when due."
+            : "Automatic checks are off.";
+        } catch (e) {
+          $("automatic").checked = !$("automatic").checked;
+          fail(e);
+        }
+      };
       $("search").oninput = nav;
       $("form").onsubmit = (e) => {
         e.preventDefault();
@@ -877,6 +945,10 @@
       (async () => {
         const data = await api("catalog");
         catalog = data.tools;
+        $("automatic").checked = data.automatic;
+        $("lastCheck").textContent = data.last_check
+          ? "Most recent automatic check · " + data.last_check
+          : "Optional checks contact nf-core for release metadata. No study files are sent.";
         $("version").textContent =
           "biowzrd " +
           data.version +

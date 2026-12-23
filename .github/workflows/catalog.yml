@@ -1,0 +1,37 @@
+name: Check workflow releases
+on:
+  schedule:
+    - cron: '23 8 * * 2'
+  workflow_dispatch:
+  push:
+    branches: [feature/biowzrd-suite]
+    paths:
+      - 'src/biowzrd/registry.py'
+      - 'src/biowzrd/workflows.json'
+      - '.github/workflows/catalog.yml'
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          lfs: false
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Compare stable releases with the reviewed snapshot
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m biowzrd catalog --online -o releases
+          python -m biowzrd verify releases
+          python -c 'import json; print(json.load(open("releases/report.json"))["summary"])' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reviewed-workflow-updates
+          path: releases
+          if-no-files-found: error

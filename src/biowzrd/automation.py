@@ -74,9 +74,21 @@ def definition(name, parser):
             "additionalProperties": False,
         },
         "network": name
-        in ("runs", "pubmed", "mgnify", "mgrast", "kegg", "search", "discover", "download", "hmp"),
+        in (
+            "catalog",
+            "runs",
+            "pubmed",
+            "mgnify",
+            "mgrast",
+            "kegg",
+            "search",
+            "discover",
+            "download",
+            "hmp",
+        ),
         "writes": "output" in props,
-        "external": name in ("hmp", "qc", "kmers", "profile", "counts-16s"),
+        "external": name
+        in ("pipeline", "replay", "analyze", "hmp", "qc", "kmers", "profile", "counts-16s"),
     }
 
 
