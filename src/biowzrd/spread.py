@@ -1,0 +1,211 @@
+"""Variance components across frozen processing backgrounds."""
+
+import math
+import random
+from collections import Counter, defaultdict
+from statistics import fmean
+
+RESERVED = {"Lost", "Unassigned"}
+METRICS = ("depth", "richness", "composition", "counts")
+
+
+def stable_mean(values):
+    # Preserve exact equality for constant non-binary fractions.
+    return values[0] if all(x == values[0] for x in values) else fmean(values)
+
+
+def components(groups):
+    """Equal tools, equal settings per tool. Sum squared differences over coordinates."""
+    means = []
+    within = []
+    for vectors in groups:
+        average = Counter()
+        for v in vectors:
+            average.update(v)
+        n = len(vectors)
+        mu = {f: stable_mean([v.get(f, 0) for v in vectors]) for f in average}
+        means.append(mu)
+        within.append({f: math.fsum((v.get(f, 0) - x) ** 2 for v in vectors) / n for f, x in mu.items()})
+    total = Counter()
+    for m in means:
+        total.update(m)
+    k = len(means)
+    center = {f: stable_mean([m.get(f, 0) for m in means]) for f in total}
+    across = {f: sum((m.get(f, 0) - center[f]) ** 2 for m in means) / k for f in total}
+    inside = {f: sum(m.get(f, 0) for m in within) / k for f in total}
+    return across, inside, [sum(v.values()) for v in within]
+
+
+def vector(row, metric, half=False):
+    x = {f: v for f, v in row.items() if v and f not in RESERVED}
+    total = math.fsum(x.values())
+    if metric == "richness":
+        return {"present": len(x)}
+    if metric == "depth":
+        return {"depth": total * (2 if half else 1)}
+    if metric == "composition":
+        return {f: n / total for f, n in x.items()} if total else None
+    return {f: n * (2 if half else 1) for f, n in x.items()}
+
+
+def interval(values, rng, draws):
+    if len(values) < 2:
+        return "", ""
+    a = sorted(fmean(rng.choices(values, k=len(values))) for _ in range(draws))
+    return a[int(0.025 * draws)], a[math.ceil(0.975 * draws) - 1]
+
+
+def summarize(design, matrices, blocks, seed, draws):
+    rng = random.Random(seed)
+    cells = defaultdict(list)
+    for r in design:
+        cells[r["dataset"], r["step"], r["background"]].append(r)
+    contexts, tool_rows, feature_rows, omitted = [], [], [], []
+    scores = defaultdict(list)
+    for (dataset, step, bg), runs in sorted(cells.items()):
+        key = dict(dataset=dataset, step=step, background=bg)
+        active = [r for r in runs if r["role"] == "choice"]
+        tools = defaultdict(list)
+        controls = {r["role"]: r["run"] for r in runs if r["role"] != "choice"}
+        for r in active:
+            tools[r["tool"]].append(r["run"])
+        ids = [r["run"] for r in active]
+        for stage in ("immediate", "final"):
+            data = {r["run"]: matrices.get(r["run"], {}).get(stage, {}) for r in runs}
+            if stage == "immediate" and not any(data.values()):
+                continue
+            if len(ids) < 2 or any(not data[i] for i in ids):
+                omitted.append(dict(**key, stage=stage, reason="Incomplete sweep or failed run"))
+                continue
+            names = set(data[ids[0]])
+            if any(set(data[i]) != names for i in ids):
+                omitted.append(
+                    dict(
+                        **key,
+                        stage=stage,
+                        reason="Sample IDs differ. Map cells to biological samples first.",
+                    )
+                )
+                continue
+            groups = defaultdict(list)
+            for sample in sorted(names):
+                groups[blocks.get((dataset, sample), sample)].append(sample)
+            for metric in METRICS:
+                info = dict(**key, stage=stage, measure=metric)
+                samples = {}
+                for name in sorted(names):
+                    values = {i: vector(data[i][name], metric) for i in ids}
+                    if any(x is None for x in values.values()):
+                        continue
+                    parts = components([[values[i] for i in group] for group in tools.values()])
+                    noise = []
+                    for kind in ("repeat", "half"):
+                        pair = [controls.get(kind + str(j)) for j in (1, 2)]
+                        if any(name not in data.get(i, {}) for i in pair):
+                            noise.append(None)
+                            continue
+                        a, b = [vector(data[i][name], metric, kind == "half") for i in pair]
+                        noise.append(
+                            None
+                            if a is None or b is None
+                            else sum((a.get(f, 0) - b.get(f, 0)) ** 2 for f in a.keys() | b.keys()) / 2
+                        )
+                    samples[name] = (*parts, *noise)
+                valid = {g: [s for s in members if s in samples] for g, members in groups.items()}
+                valid = {g: v for g, v in valid.items() if v}
+                if not valid:
+                    omitted.append(dict(**key, stage=stage, reason=f"No complete {metric} comparisons"))
+                    continue
+                weights = {s: 1 / len(valid) / len(v) for v in valid.values() for s in v}
+                units = {
+                    g: tuple(fmean(sum(samples[s][i].values()) for s in v) for i in (0, 1))
+                    for g, v in valid.items()
+                }
+                across, within = map(fmean, zip(*units.values()))
+                floors = []
+                for i in (3, 4):
+                    floors.append(
+                        sum(weights[s] * samples[s][i] for s in samples)
+                        if all(x[i] is not None for x in samples.values())
+                        else ""
+                    )
+                row = dict(
+                    **info,
+                    across=across,
+                    within=within,
+                    total=across + within,
+                    repeat_floor=floors[0],
+                    half_floor=floors[1],
+                    tools=len(tools),
+                    settings=len(ids),
+                    samples=len(samples),
+                    excluded=len(names) - len(samples),
+                )
+                contexts.append(row)
+                scores[dataset, step, stage, metric].append((row, units))
+                for i, (tool, levels) in enumerate(tools.items()):
+                    tool_rows.append(
+                        dict(
+                            **info,
+                            tool=tool,
+                            settings=len(levels),
+                            within=sum(weights[s] * x[2][i] for s, x in samples.items()),
+                        )
+                    )
+                if metric in ("counts", "composition"):
+                    agg = [Counter(), Counter()]
+                    for s, x in samples.items():
+                        for i in (0, 1):
+                            agg[i].update({f: v * weights[s] for f, v in x[i].items()})
+                    for f in sorted(agg[0], key=lambda f: (-agg[0][f] - agg[1][f], f)):
+                        feature_rows.append(
+                            dict(
+                                **info,
+                                feature=f,
+                                across=agg[0][f],
+                                within=agg[1][f],
+                                total=agg[0][f] + agg[1][f],
+                            )
+                        )
+    impacts = []
+    for (dataset, step, stage, metric), entries in scores.items():
+        rows, unitsets = zip(*entries)
+        totals = [r["total"] for r in rows]
+        avg = lambda k: fmean(r[k] for r in rows)
+        across, within = avg("across"), avg("within")
+        common = set.intersection(*(set(u) for u in unitsets))
+        balanced = all(set(u) == common for u in unitsets)
+        values = [fmean(sum(u[g]) for u in unitsets) for g in sorted(common)] if balanced else []
+        lo, hi = interval(values, rng, draws)
+        noise = {
+            k: avg(k) if all(r[k] != "" for r in rows) else "" for k in ("repeat_floor", "half_floor")
+        }
+        impacts.append(
+            dict(
+                dataset=dataset,
+                step=step,
+                stage=stage,
+                measure=metric,
+                across=across,
+                within=within,
+                total=across + within,
+                across_share=across / (across + within) if across + within else "",
+                **noise,
+                noise_floor=max((x for x in noise.values() if x != ""), default=""),
+                low95=lo,
+                high95=hi,
+                background_min=min(totals),
+                background_max=max(totals),
+                backgrounds=len(rows),
+                units=len(values) if balanced else "",
+                across_estimable=all(r["tools"] > 1 for r in rows),
+                excluded_samples=sum(r["excluded"] for r in rows),
+            )
+        )
+    return dict(
+        step_impact=impacts,
+        backgrounds=contexts,
+        tool_sensitivity=tool_rows,
+        feature_sensitivity=feature_rows,
+        omitted=omitted,
+    )

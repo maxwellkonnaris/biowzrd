@@ -199,6 +199,28 @@
       "version": "3.1.0"
     },
     {
+      "area": "Microbiome",
+      "documentation": "https://nf-co.re/ampliseq/3.2.0",
+      "name": "ampliseq",
+      "nextflow": "!>=26.04.0",
+      "released": "2026-12-15",
+      "revision": "1a94ab4d0e084230b66cfca3dfe12a78f2d441e7",
+      "source": "https://github.com/nf-core/ampliseq/tree/1a94ab4d0e084230b66cfca3dfe12a78f2d441e7",
+      "stars": 269,
+      "version": "3.2.0"
+    },
+    {
+      "area": "Microbiome",
+      "documentation": "https://nf-co.re/taxprofiler/2.0.1",
+      "name": "taxprofiler",
+      "nextflow": "!>=25.10.4",
+      "released": "2026-06-15",
+      "revision": "70ecc15e49b4f1fcf79d876643b5d14b65c66178",
+      "source": "https://github.com/nf-core/taxprofiler/tree/70ecc15e49b4f1fcf79d876643b5d14b65c66178",
+      "stars": 196,
+      "version": "2.0.1"
+    },
+    {
       "area": "Single cell and imaging",
       "documentation": "https://nf-co.re/mcmicro/2.0.0",
       "name": "mcmicro",
@@ -331,6 +353,6 @@
       "version": "3.0.0"
     }
   ],
-  "retrieved": "2026-12-23T04:57:39.942885+00:00",
+  "retrieved": "2026-12-23T19:17:33.561964+00:00",
   "source": "https://nf-co.re/pipelines.json"
 }

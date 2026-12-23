@@ -43,7 +43,7 @@ def prepare(root, spec, allow_transfer=False):
         def resolve(item):
             path = local(root, item)
             if key != "output" and path.is_dir():
-                recursive = args.command in ("quality", "compare", "fastp-report", "embed", "profile")
+                recursive = args.command in ("quality", "compare", "fastp-report", "embed", "profile","sensitivity","replay")
                 for child in path.rglob("*") if recursive else path.iterdir():
                     if (
                         child.is_symlink()
@@ -59,6 +59,8 @@ def prepare(root, spec, allow_transfer=False):
         for item in tables.rows(source, [column]):
             path = source.parent / item[column]
             local(root, path.relative_to(root))
+            if args.command == "counts-16s" and item.get("Fastq2"):
+                local(root,(source.parent/item["Fastq2"]).relative_to(root))
     return args
 
 

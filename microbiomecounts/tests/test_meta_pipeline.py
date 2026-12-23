@@ -54,3 +54,32 @@ def test_validate_fastq_error(tmp_path):
     bad = tmp_path / "bad_meta.fastq.gz"
     bad.write_text("oops")
     assert not pm.validate_fastq(bad)
+
+
+def test_pair_and_single_rank_estimates(tmp_path, monkeypatch):
+    monkeypatch.setattr(pm, "OUTPUT_BASE", tmp_path)
+    monkeypatch.setattr(pm, "update_checkpoint", lambda *args: None)
+    for key in ("INPUT_FILE", "DELIM", "METAPHLAN_DB"):
+        monkeypatch.setenv(key, "placeholder")
+    commands = []
+
+    def fake_run(cmd, **kwargs):
+        commands.append(cmd)
+        out = Path(cmd[cmd.index("-o") + 1])
+        out.write_text("#123 reads processed\n#clade_name\tNCBI_tax_id\trelative_abundance\n"
+                       "g__A\t1\t100\ng__A|s__B\t2\t25\ng__A|s__B|t__C\t3\t25\n"
+                       "UNCLASSIFIED\t0\t75\n")
+
+    monkeypatch.setattr(pm.subprocess, "run", fake_run)
+    pm.process_sample("study", "id", "meta", "R1", "R2", "1", "0", "0", "0", "both", 1, 1)
+    assert commands[0][1] == "R1,R2"
+    assert commands[1][2:6] == ["-f", "R1", "-r", "R2"]
+    result = (tmp_path / "study" / "id_MetaPhlAn_estimated_counts.txt").read_text()
+    assert result.splitlines() == ["#clade\tabundance\testimated_counts", "g__A|s__B\t25.0\t30.75", "UNCLASSIFIED\t75.0\t92.25"]
+
+
+def test_gtdb_two_column_species_profile(tmp_path):
+    profile = tmp_path / "gtdb.tsv"
+    profile.write_text("#clade_name\trelative_abundance\nUNCLASSIFIED\t20\n"
+                       "d__A;g__B\t80\nd__A;g__B;s__C\t80\n")
+    assert pm.rank_profile(profile) == (None, {"UNCLASSIFIED": 20, "d__A;g__B;s__C": 80})

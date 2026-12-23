@@ -120,19 +120,21 @@ def external(args):
     threads = args.threads
     if tool == "counts-16s":
         table = file_path(args.input)
-        taxonomy = file_path(args.taxonomy)
+        taxonomy = file_path(args.taxonomy) if args.taxonomy else "-"
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.project):
             raise ValueError("Invalid project identifier")
         records = []
         for row in rows(table, ["Bioproject", "RunAccession", "Fastq1"]):
             if row["Bioproject"] != args.project:
                 continue
-            if row.get("Fastq2") or row.get("SequencingType", "16S") != "16S":
-                raise ValueError("The bundled DADA2 workflow is for single-end 16S reads only")
+            if row.get("SequencingType", "16S") != "16S":
+                raise ValueError("Expected 16S samples")
             if not row["RunAccession"].strip() or row.get("Validated", "1") != "1":
                 raise ValueError("Expected a nonempty run ID and a validated input")
             row["Fastq1"] = str(file_path(table.parent / row["Fastq1"]))
-            summarize(row["Fastq1"])
+            if row.get("Fastq2"):
+                row["Fastq2"]=str(file_path(table.parent / row["Fastq2"]))
+            summarize(row["Fastq1"],row.get("Fastq2") or None)
             records.append(row)
         if (
             not records
@@ -140,14 +142,15 @@ def external(args):
             or len({r["Fastq1"] for r in records}) != len(records)
         ):
             raise ValueError("Project missing or duplicate sample IDs or files")
+        options=[f"--{k}={getattr(args,k)}" for k in ("use","pool","chimera","order","trunc","reverse_trunc","max_ee","learn_bases","seed","min_overlap","mismatches","bootstrap","rank") if getattr(args,k,None) is not None]
         with workdir(args.output) as root:
             manifest = root / "input.csv"
             write_rows(manifest, records)
             with as_file(asset("run_dada2.R")) as driver:
                 run(
-                    ["Rscript", "--vanilla", driver, args.project, manifest, threads, root, taxonomy],
+                    ["Rscript", "--vanilla", driver, args.project, manifest, threads, root, taxonomy, *options],
                     root,
-                    [root / (args.project + "_dada2_" + s + ".rds") for s in ("counts", "taxa")],
+                    [root / (args.project + "_dada2_" + s + ".rds") for s in (("counts", "taxa") if args.taxonomy else ("counts",))],
                 )
         return {"directory": str(root), "samples": len(records)}
     reads = file_path(args.reads)

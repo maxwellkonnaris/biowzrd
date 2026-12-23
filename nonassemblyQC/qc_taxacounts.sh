@@ -11,12 +11,16 @@
 #######################################
 # Configuration
 #######################################
+set -euo pipefail
+QC_PRESET="${QC_PRESET:-auto}"
+case "$QC_PRESET" in auto|strict|lenient) ;; *) echo "Choose auto, strict or lenient" >&2; exit 2;; esac
 MAX_JOBS=20
 WORKDIR="$(pwd)"
-CHECKPOINT_FILE="${WORKDIR}/completed_qc.txt"
+CHECKPOINT_FILE="${WORKDIR}/completed_qc_${QC_PRESET}.txt"
 METADATA_FILE="${WORKDIR}/sample_types.txt"
 INPUT_DIR="${INPUT_DIR:-fastq_data}"
 OUTPUT_DIR="${OUTPUT_DIR:-qc}"
+if [[ "$QC_PRESET" != auto ]]; then OUTPUT_DIR="${OUTPUT_DIR}_${QC_PRESET}"; fi
 DEBUG_LOG="${WORKDIR}/logs/debug.log"
 TOKEN_FILE="${WORKDIR}/.job_tokens"
 CHECKPOINT_LOCK_FILE="${WORKDIR}/checkpoint.lock"
@@ -65,7 +69,7 @@ periodic_reset() {
     flock -x 9 || return 1
     current_tokens=$(cat "$TOKEN_FILE" 2>/dev/null || echo "$MAX_JOBS")
     
-    RUNNING_JOBS=$(squeue --noheader --format '%j' | grep -c "^${JOB_NAME_PREFIX}")
+    RUNNING_JOBS=$(squeue --noheader --format '%j' | grep -c "^${JOB_NAME_PREFIX}" || true)
     tokens_out=$((MAX_JOBS - current_tokens))
 
     if (( tokens_out != RUNNING_JOBS )); then
@@ -76,25 +80,8 @@ periodic_reset() {
   } 9<>"$TOKEN_LOCK_FILE"
 }
 
-#######################################
-# Cleanup Successful Jobs
-#######################################
-cleanup_successful_jobs() {
-  flock -x "$CHECKPOINT_LOCK_FILE" || return 1
-  
-  tail -n 100 "$CHECKPOINT_FILE" | while read -r SAMPLE; do
-    find "${WORKDIR}/jobs" -name "job_${SAMPLE}.sh" -delete
-    find "${WORKDIR}/logs" -name "${SAMPLE}.*" -mtime +7 -delete
-  done
-
-  flock -u "$CHECKPOINT_LOCK_FILE"
-}
-
-#######################################
-# Main Submission Loop
-#######################################
-CLEANUP_COUNTER=0
 while read -r SAMPLE; do
+    [[ "$SAMPLE" =~ ^[[:alnum:]_.-]+$ ]] || exit 2
     # Skip completed/invalid samples
     grep -Fxq "$SAMPLE" "$CHECKPOINT_FILE" && continue
     [[ -z "${SAMPLE_TYPES[$SAMPLE]}" ]] && continue
@@ -122,17 +109,18 @@ while read -r SAMPLE; do
     # Token Acquisition
     #####################################
     while :; do
+        rc=0
         (
             flock -x 9 || exit 99
             current_tokens=$(< "$TOKEN_FILE")
             if (( current_tokens > 0 )); then
                 echo $((current_tokens - 1)) > "$TOKEN_FILE"
-                break
+                exit 0
             fi
             exit 1
-        ) 9<>"$TOKEN_LOCK_FILE"
+        ) 9<>"$TOKEN_LOCK_FILE" || rc=$?
 
-        case $? in
+        case $rc in
             0) break;;
             1) sleep 5; periodic_reset;;
             99) sleep 10;;
@@ -142,8 +130,19 @@ while read -r SAMPLE; do
     #####################################
     # Create Job Script with Dynamic Memory
     #####################################
-    JOB_SCRIPT="${WORKDIR}/jobs/job_${SAMPLE}.sh"
+    JOB_SCRIPT="${WORKDIR}/jobs/job_${QC_PRESET}_${SAMPLE}.sh"
     SAMPLE_TYPE="${SAMPLE_TYPES[$SAMPLE]}"
+    preset="$QC_PRESET"
+    if [[ "$preset" == auto ]]; then
+        if [[ "$SAMPLE_TYPE" == 16S ]]; then preset=strict; else preset=lenient; fi
+    fi
+    opts="--trim_poly_g --trim_poly_x --cut_tail --cut_window_size 4"
+    if [[ "$SAMPLE_TYPE" != 16S ]]; then opts+=" --cut_front"; fi
+    if [[ "$preset" == strict ]]; then
+        opts+=" --cut_mean_quality 20 --qualified_quality_phred 20 --length_required 100 --n_base_limit 0"
+    else
+        opts+=" --cut_mean_quality 15 --qualified_quality_phred 15 --length_required 50 --n_base_limit 5"
+    fi
     
     cat <<EOT > "$JOB_SCRIPT"
 #!/bin/bash
@@ -156,7 +155,7 @@ while read -r SAMPLE; do
 #SBATCH --cpus-per-task=8
 #SBATCH --ntasks=1
 
-set -eo pipefail
+set -euo pipefail
 
 # Token release
 release_token() {
@@ -174,15 +173,7 @@ if [[ -f "$R1" && -f "$R2" ]]; then
         -i "$R1" -I "$R2" \\
         -o "${OUTPUT_DIR}/${SAMPLE}_trimmed_1.fastq.gz" \\
         -O "${OUTPUT_DIR}/${SAMPLE}_trimmed_2.fastq.gz" \\
-        $(if [[ "$SAMPLE_TYPE" == "16S" ]]; then
-            echo "--trim_poly_g --trim_poly_x --cut_front --cut_tail"
-            echo "--cut_window_size 4 --cut_mean_quality 20"
-            echo "--qualified_quality_phred 20 --length_required 100 --n_base_limit 0"
-        else
-            echo "--trim_poly_g --trim_poly_x --cut_front --cut_tail"
-            echo "--cut_window_size 4 --cut_mean_quality 15"
-            echo "--qualified_quality_phred 15 --length_required 50 --n_base_limit 5"
-        fi) \\
+        $opts \\
         --thread 8 \\
         --detect_adapter_for_pe \\
         --json "${OUTPUT_DIR}/${SAMPLE}_report.json" \\
@@ -191,15 +182,7 @@ elif [[ -f "$SE" ]]; then
     fastp \\
         -i "$SE" \\
         -o "${OUTPUT_DIR}/${SAMPLE}_trimmed.fastq.gz" \\
-        $(if [[ "$SAMPLE_TYPE" == "16S" ]]; then
-            echo "--trim_poly_g --trim_poly_x --cut_front --cut_tail"
-            echo "--cut_window_size 4 --cut_mean_quality 20"
-            echo "--qualified_quality_phred 20 --length_required 100 --n_base_limit 0"
-        else
-            echo "--trim_poly_g --trim_poly_x --cut_front --cut_tail"
-            echo "--cut_window_size 4 --cut_mean_quality 15"
-            echo "--qualified_quality_phred 15 --length_required 50 --n_base_limit 5"
-        fi) \\
+        $opts \\
         --thread 8 \\
         --json "${OUTPUT_DIR}/${SAMPLE}_report.json" \\
         --html "${OUTPUT_DIR}/${SAMPLE}_report.html"
@@ -213,16 +196,9 @@ EOT
     sbatch "$JOB_SCRIPT"
     echo "Submitted $SAMPLE (${SAMPLE_TYPE}) with ${MEM_REQUIRED}"
 
-    # Periodic cleanup
-    ((CLEANUP_COUNTER++))
-    if (( CLEANUP_COUNTER >= 20 )); then
-        cleanup_successful_jobs &
-        CLEANUP_COUNTER=0
-    fi
 done < <(printf "%s\n" "${!SAMPLE_TYPES[@]}")
 
-# Final cleanup and wait
-cleanup_successful_jobs
+# Wait for workers
 while [[ $(flock -x "$TOKEN_LOCK_FILE" -c "cat $TOKEN_FILE") -lt $MAX_JOBS ]]; do
     sleep 5
     periodic_reset

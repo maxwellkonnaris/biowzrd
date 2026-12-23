@@ -1,12 +1,23 @@
 # biowzrd
 
-Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 53-tool catalog.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 55-tool catalog.
 
-**0.9.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.10.0rc1** · Python 3.10+ · GPL-3.0-only
+
+## Which processing step changed my counts?
+
+Choose **Rank processing steps**, select **Demo**, then **Run tool**. Switch between relative abundance, depth, richness and raw counts. Select a step to see how much changed between tools, how much changed with settings, and how that compares with repeated runs and split samples.
+
+~~~sh
+biowzrd sensitivity --demo -o step-review
+biowzrd verify step-review
+~~~
+
+Open **step-review/report.html**. Use a small amplicon FASTQ folder or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
 
 ## Benchmark preprocessing
 
-Open **Benchmark preprocessing → Synthetic example → Run tool**. Try **Count matrices** to compare up to 16 processing methods on the same samples. Choose **FASTQ folder** to measure how trimming and filtering change read properties. Native builds include NumPy. The Python version needs the analysis extra for benchmarking.
+Open **Benchmark preprocessing → Synthetic example → Run tool**. Try **Count matrices** to compare up to 64 processing methods on the same samples. Choose **FASTQ folder** to measure how trimming and filtering change read properties. Native builds include NumPy. The Python version needs the analysis extra for benchmarking.
 
 ~~~sh
 biowzrd benchmark --demo -o benchmark-example
@@ -41,7 +52,7 @@ Have your own files? Import GDC STAR counts, Salmon, kallisto or RSEM tables. Re
 
 ## Reproducible pipelines
 
-Choose from [27 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 30 external nf-core projects. It can check for updates weekly without changing saved analyses.
+Choose from [27 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 32 external nf-core projects. It can check for updates weekly without changing saved analyses.
 
 ~~~sh
 python biowzrd.pyz pipeline -o first-run
@@ -88,7 +99,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.9.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.10.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~
@@ -144,7 +155,7 @@ Use **biowzrd COMMAND --help** for arguments. Commands return JSON on success an
 | Look up runs, papers, surveys and identifiers | runs, pubmed, mgnify, mgrast, kegg | Internet access |
 | Plan or verify public downloads | download, hmp | ENA or AWS CLI for HMP execution |
 | Run local quality control or k-mer counts | qc, kmers | fastp or Jellyfish |
-| Generate native profiles or single-end 16S tables | profile, counts-16s | Local tools and reference databases |
+| Generate native profiles or paired and single-end 16S tables | profile, counts-16s | Local tools and reference databases |
 | Prune trees or export an R theme | tree, theme | Biopython for trees, ggplot2 to apply theme |
 | Train a sequence tokenizer or embed table rows | tokenize, embed | Optional Python extras |
 

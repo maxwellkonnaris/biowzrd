@@ -451,6 +451,12 @@ def run(
 
 def check_products(root):
     lock = read_json(root / "run.lock.json", 64 * 1024 * 1024)
+    if isinstance(lock,dict) and lock.get("recipe")=="sensitivity":
+        products={p.name:reads.fingerprint(p) for p in root.glob("*.tsv") if not p.is_symlink()}
+        if (not products or products!=lock.get("products") or "design.tsv" not in products or
+            lock.get("schema_version")!=1 or not isinstance(lock.get("options"),dict)):
+            raise ValueError("Invalid sensitivity lock or changed tables")
+        return lock
     if (
         not isinstance(lock, dict)
         or not isinstance(lock.get("recipe"), str)
@@ -474,4 +480,11 @@ def replay(directory, output, inputs=None):
     if not (directory / "run.lock.json").is_file() or (directory / "run.lock.json").is_symlink():
         raise ValueError("Choose a verified pipeline directory")
     lock = check_products(directory)
+    if lock["recipe"]=="sensitivity":
+        from .cli import parser
+        from .sensitivity import sensitivity
+        args=automation.prepare(parser(),dict(command="sensitivity",arguments={**{k:v for k,v in lock["options"].items() if v is not None},"output":str(output)}))
+        if not set(lock["options"])<=vars(args).keys()-{"inputs","output","command","json"}:
+            raise ValueError("Unexpected replay settings")
+        return sensitivity(output,inputs=inputs,expected=lock,**lock["options"])
     return run(output, inputs=inputs, expected=lock)

@@ -73,7 +73,7 @@ A trailing run of bases below trim_q is removed. Empty reads are dropped. The re
 
 ## Scale and automation
 
-The current limits are 2–16 matrices, 12 million input cells combined, 250,000 features and 10,000 samples per matrix, four million feature-pair rows and 250,000 sample-pair rows. The feature explorer shows up to 50,000 features within three million count cells, ranked by mean within-sample CPM range (raw range if no complete profiles). The plotted subset never changes the underlying tables. Browser exports follow the displayed selection. Sample and feature previews are bounded. Use the TSVs for complete results. Keep identifiers and sample metadata private where necessary.
+The current limits are 2–64 matrices, 12 million input cells combined, 250,000 features and 10,000 samples per matrix, four million feature-pair rows and 250,000 sample-pair rows. The feature explorer shows up to 50,000 features within three million count cells, ranked by mean within-sample CPM range (raw range if no complete profiles). The plotted subset never changes the underlying tables. Browser exports follow the displayed selection. Sample and feature previews are bounded. Use the TSVs for complete results. Keep identifiers and sample metadata private where necessary.
 
 Run **biowzrd schema benchmark** for the machine-readable options. For a JSON job use the following input to **biowzrd request**.
 

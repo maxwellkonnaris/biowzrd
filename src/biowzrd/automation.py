@@ -90,7 +90,7 @@ def definition(name, parser):
         ),
         "writes": "output" in props,
         "external": name
-        in ("pipeline", "replay", "analyze", "hmp", "qc", "kmers", "profile", "counts-16s"),
+        in ("pipeline", "replay", "analyze","sensitivity", "hmp", "qc", "kmers", "profile", "counts-16s"),
     }
 
 

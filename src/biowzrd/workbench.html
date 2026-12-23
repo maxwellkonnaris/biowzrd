@@ -575,7 +575,7 @@
         timer,
         previewUrl;
       const groups = {
-        "Start here": "get quality compare benchmark",
+        "Start here": "get quality compare benchmark sensitivity design",
         Workflows: "pipeline replay catalog",
         "Public studies": "geo geo-import subset gdc quant",
         "Assay quality": "fastqc peaks methylation variants",
@@ -590,6 +590,8 @@
         quality: "Check a folder",
         compare: "Compare studies",
         benchmark: "Benchmark preprocessing",
+        sensitivity: "Rank processing steps",
+        design: "Plan a benchmark",
         geo: "Get GEO counts",
         "geo-import": "Import local GEO files",
         subset: "Select a cohort",
@@ -620,7 +622,7 @@
         verify: "Verify results",
         "fastp-report": "Filtering reports",
         tree: "Prune a tree",
-        "counts-16s": "Single-end 16S",
+        "counts-16s": "16S counts · DADA2",
         profile: "Microbial profiles",
         kmers: "Count k-mers",
         audit: "Metadata audit",
@@ -758,7 +760,7 @@
               ["pipeline", "analyze", "replay"].includes(t.name)
                 ? "Differential abundance requires R and ALDEx3. Descriptive analyses work without R."
                 : t.external
-                  ? "Requires separately installed software. See Check installation."
+                  ? t.name==="sensitivity" ? "Built-in runs work offline. VSEARCH and DADA2 require local installations if selected." : "Requires separately installed software. See Check installation."
                   : "",
             ].join(" "),
           );
@@ -782,6 +784,8 @@
                   "demo",
                 ],
               }
+            : t.name === "sensitivity"
+              ? {"Study or example":["inputs","demo","assay","output"], "Experiment settings":["steps","backgrounds","seed","draws","threads"], "Optional local tools and provenance":["dada2","vsearch","container_digest","database_release"]}
             : t.name === "benchmark"
               ? {"Compare the same samples": ["matrices","output"], "Method settings and matching": ["labels","shared","design","blocks"], "Read settings": ["directory","feature","trim","min_mean"], "Example": ["demo"]}
             : t.name === "get"
@@ -813,7 +817,7 @@
             let v = values[k];
             if (k === "output" && v == null) {
               const dir =
-                "get quality compare benchmark geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                "get quality compare benchmark sensitivity design geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
                   .split(" ")
                   .includes(t.name);
               const ext =

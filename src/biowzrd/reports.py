@@ -14,8 +14,8 @@ from .tools import workdir
 
 def studio(destination, data=None, plot=None):
     page = "quality.html" if data and data.get("kind") in ("quality", "compare") else "studio.html"
-    if data and data.get("kind") == "benchmark":
-        page = "benchmark.html"
+    if data and data.get("kind") in ("benchmark","sensitivity"):
+        page = data["kind"] + ".html"
         data = dict(data, plot=plot)
     template = files("biowzrd").joinpath(page).read_text(encoding="utf8")
     if page == "quality.html":
@@ -54,8 +54,10 @@ def save(root, kind, title, summary, sections, notes, options=None, *, previews=
         preview = []
         with_rows = tables.rows(root / filename)
         limit = 2500 if kind in ("quality", "compare") else 500
+        paired = kind=="benchmark" and name in ("pairs","tests","effects")
+        if paired:limit=5000
         for item in islice(with_rows, limit):
-            if len(preview) * min(80, len(item)) >= (60000 if kind == "quality" else 12000):
+            if len(preview) * min(80, len(item)) >= (80000 if paired else 60000 if kind == "quality" else 12000):
                 break
             if name in ("annotations","runs"):
                 item = {k:v for k,v in item.items() if "contact" not in k.lower()}
@@ -100,7 +102,8 @@ def verify(directory):
     if "run.lock.json" in data:
         from .pipelines import check_products
 
-        count += len(check_products(root)["products"])
+        lock = check_products(root)
+        count += len(set(lock["products"]) - data.keys())
     return {"verified": count, "directory": str(root)}
 
 

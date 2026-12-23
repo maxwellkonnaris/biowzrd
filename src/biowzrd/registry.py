@@ -10,6 +10,7 @@ from . import reports, tables, tools
 
 SOURCE = "https://nf-co.re/pipelines.json"
 FAMILIES = {
+    "Microbiome": "ampliseq taxprofiler",
     "Data access and QC": "fetchngs demultiplex fastqrepair fastquorum genomeqc",
     "Transcriptomics": "rnaseq smrnaseq rnasplice isoseq riboseq nascent slamseq nanostring",
     "Single cell and imaging": "scrnaseq scnanoseq mcmicro pixelator",

@@ -72,7 +72,7 @@ Use **biowzrd pipeline --spec docs/custom-pipeline.json --inputs cohort -o custo
 
 ## Updates and external coverage
 
-**Workflow library** lists runnable recipes separately from 30 external references in the bundled snapshot. Select **Live catalog** for a fresh [nf-core metadata](https://nf-co.re/pipelines.json) check. Use **Check weekly on launch** to opt in for a workspace. The next launch checks if the last completed refresh is at least seven days old. A failed check leaves previous reports intact. Find saved checks under **release-checks/**. Turn off the checkbox to stop checking. No background service runs while the app is closed.
+**Workflow library** lists runnable recipes separately from 32 external references in the bundled snapshot. Select **Live catalog** for a fresh [nf-core metadata](https://nf-co.re/pipelines.json) check. Use **Check weekly on launch** to opt in for a workspace. The next launch checks if the last completed refresh is at least seven days old. A failed check leaves previous reports intact. Find saved checks under **release-checks/**. Turn off the checkbox to stop checking. No background service runs while the app is closed.
 
 The catalog restricts discovery to reviewed project names, rejects development tags and records the highest numbered published stable release, listed revision, source, release date and Nextflow requirement. New versions, retagging and removals are flagged against the bundled snapshot. Stars indicate interest and do not establish adoption or accuracy. A release check never downloads or executes workflow code, installs a dependency or edits a lock. External entries require evaluation in their own environment. Biowzrd does not claim to execute the whole nf-core collection.
 

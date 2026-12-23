@@ -58,10 +58,10 @@ def read_design(design, trim, mean):
                     f"Invalid {key} for {name}. Use nonnegative integers and Phred scores up to 93"
                 )
         settings.append(dict(method=name, **{k: int(v) for k, v in row.items()}))
-        if len(settings) > 16:
-            raise ValueError("Choose 2 to 16 settings")
+        if len(settings) > 64:
+            raise ValueError("Choose 2 to 64 settings")
     if len(settings) < 2:
-        raise ValueError("Choose 2 to 16 settings")
+        raise ValueError("Choose 2 to 64 settings")
     return settings
 
 

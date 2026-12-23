@@ -94,6 +94,27 @@ def parser():
     )
     c.add_argument("--plan-id", help="Require the same file list as a previous preview")
     out(c)
+    c=cmd("design","Review an assay guide or build a matched design from a choices table.","--assay bulk -o study-plan")
+    c.add_argument("--assay",choices=["amplicon","shotgun","bulk","singlecell","post"],default="amplicon")
+    c.add_argument("--choices",type=Path,help="Optional table with id, step, tool, setting, reason and optional excludes")
+    c.add_argument("--dataset",default="Study")
+    c.add_argument("--backgrounds",type=positive,default=10)
+    c.add_argument("--seed",type=positive,default=42)
+    out(c)
+    c=cmd("sensitivity", "Separate variation across tools from variation within tools. Supply an amplicon FASTQ folder, sparse run tables, or the synthetic pilot.", "--demo -o step-review")
+    c.add_argument("--inputs",type=Path,help="Folder of paired or single amplicon reads, or design.tsv and counts.tsv")
+    c.add_argument("--demo",action="store_true",help="Generate two synthetic communities with known sample profiles")
+    c.add_argument("--assay",choices=["amplicon","shotgun","bulk","singlecell","post"],default="amplicon")
+    c.add_argument("--backgrounds",type=positive,default=10,help="Frozen configurations for raw data")
+    c.add_argument("--steps",nargs="+",help="Optional pilot subset, one per line. trimming, filtering, read_use, denoising")
+    c.add_argument("--vsearch",action="store_true",help="Include installed VSEARCH UNOISE and OTU clustering")
+    c.add_argument("--dada2",action="store_true",help="Include installed DADA2 via Rscript")
+    c.add_argument("--seed",type=positive,default=42)
+    c.add_argument("--draws",type=positive,default=500,help="Biological bootstrap resamples")
+    c.add_argument("--container-digest",help="Optional user-supplied sha256 image digest")
+    c.add_argument("--database-release",help="Optional user-supplied reference release")
+    threads(c)
+    out(c)
     c = cmd(
         "benchmark",
         "Compare preprocessing choices on the same samples. Use count matrices, a FASTQ folder or the built-in example.",
@@ -434,10 +455,18 @@ def parser():
         if name == "profile":
             c.add_argument("--method", required=True, choices=["metaphlan", "motus"])
             c.add_argument("--database", type=Path, help="Preinstalled MetaPhlAn 4 database directory")
-    c = cmd("counts-16s", "Run the bundled single-end DADA2 workflow for one project.")
+    c = cmd("counts-16s", "Denoise 16S reads with DADA2 and optionally summarize a taxonomy rank.")
     c.add_argument("-i", "--input", type=Path, required=True)
     c.add_argument("--project", required=True)
-    c.add_argument("--taxonomy", type=Path, required=True)
+    c.add_argument("--taxonomy", type=Path,help="Optional DADA2 training FASTA")
+    c.add_argument("--use",choices=["auto","forward","merge","join"])
+    c.add_argument("--pool",choices=["independent","pooled","pseudo"])
+    c.add_argument("--chimera",choices=["none","consensus","pooled","per-sample"])
+    c.add_argument("--order",choices=["random","input"])
+    c.add_argument("--rank",choices=["Kingdom","Phylum","Class","Order","Family","Genus","Species"])
+    for option in ("trunc","reverse-trunc","learn-bases","seed","min-overlap","mismatches","bootstrap"):
+        c.add_argument("--"+option,type=positive)
+    c.add_argument("--max-ee",type=float)
     out(c)
     threads(c)
     c = cmd("tree", "Prune a Newick tree to a file of tip names with Biopython.")
@@ -605,6 +634,12 @@ def dispatch(a):
         "methylation": assays.methylation,
         "fastqc": assays.fastqc,
     }
+    if cmd == "design":
+        from .design import plan
+        handlers[cmd] = plan
+    if cmd == "sensitivity":
+        from .sensitivity import sensitivity
+        handlers[cmd] = sensitivity
     if cmd == "benchmark":
         try:
             from .benchmark import benchmark

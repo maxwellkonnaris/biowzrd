@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step sensitivity · Biowzrd</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#153447;font:15px/1.5 system-ui}
+header{background:#112f41;color:white;padding:16px 5%;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:20px}main{max-width:1250px;margin:auto;padding:28px 4% 60px}
+h1,h2,h3,p{margin:0 0 10px}h1{font-size:clamp(27px,3vw,36px);letter-spacing:-1px}h2{font-size:19px}
+p,small,label{color:#496376}section{padding:22px;border-radius:14px;border:1px solid #d6e0e8;background:white;margin-top:16px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:20px;margin-bottom:18px}label{font-size:13px;font-weight:600;display:grid;gap:5px;min-width:0}
+select,button{font:inherit;border:1px solid #c4d6df;background:white;color:inherit;border-radius:8px;padding:9px 12px;cursor:pointer;min-width:0;max-width:100%}
+#chart button{display:grid;grid-template-columns:160px minmax(0,1fr) 120px;gap:15px;width:100%;align-items:center;margin-bottom:8px;text-align:left;overflow-wrap:anywhere;border-color:transparent}
+#chart button:hover,#chart button[aria-pressed=true]{background:#f0f9f8;border-color:#9accc5}
+.track{position:relative;background:#ebf1f5;display:flex;border-radius:4px;height:24px}
+.across{background:#007c78}.within{background:#687ac0}.tick{position:absolute;width:3px;top:-4px;bottom:-4px;background:#c15c1c}
+#chart strong{text-align:right;font-variant-numeric:tabular-nums}
+.swatch{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:2px}
+.scroll{overflow:auto;max-height:360px;margin-bottom:16px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #e0e8ee;padding:9px;text-align:left}
+th{position:sticky;top:0;background:#edf3f7;color:#415e73}
+#warning{color:#954b19}summary{font-weight:bold;cursor:pointer}#name{overflow-wrap:anywhere}
+@media(max-width:700px){section{padding:12px}#chart button{grid-template-columns:1fr auto;gap:6px}.track{grid-column:1/-1;grid-row:2}label{width:100%}.bar{gap:10px}header{font-size:12px}}
+</style>
+<header><b>∿ &nbsp;biowzrd</b><span id="meta"></span></header>
+<main>
+<h1>Which processing steps change the counts?</h1>
+<p id="intro"></p><p id="warning"></p>
+<section>
+<div class="bar">
+<label>Dataset<select id="dataset"></select></label>
+<label>Measure<select id="metric"><option value="composition">Relative abundance</option><option value="depth">Sampling depth</option><option value="richness">Features present</option><option value="counts">Feature counts</option></select></label>
+<label>Measure at<select id="stage"><option value="final">Final matrix</option><option value="immediate">Immediately after step</option></select></label>
+<label>Noise reference<select id="noise"><option value="noise_floor">Higher available floor</option><option value="repeat_floor">Rerun</option><option value="half_floor">Random halves</option></select></label></div>
+<div class="bar"><b><i class="swatch across"></i>Across tools</b><b><i class="swatch within"></i>Within tools</b><b><i class="swatch" style="background:#c15c1c"></i>Noise floor</b></div>
+<div id="chart"></div>
+<p id="hint"></p><small>Select a step for its settings and spread across backgrounds. Longer bars indicate higher sensitivity. The orange marker is omitted when no noise comparison is available.</small>
+</section>
+<section id="detail"><h2 id="name"></h2><p id="text"></p><div class="scroll" id="stats"></div>
+<h3>Frozen backgrounds</h3><div class="scroll" id="bg"></div>
+<h3>Tools and settings</h3><div class="scroll" id="methods"></div>
+<div id="featurebox"><h3>Largest contributions to variance</h3><div id="features" class="scroll"></div></div>
+</section>
+<section><details id="problems"><summary>Failed or empty runs and omitted comparisons</summary><div id="failures" class="scroll"></div><div class="scroll" id="omitted"></div></details></section>
+<section><details><summary id="guide"></summary><p>These are candidates for study design. The measured runs above determine what actually ran.</p><div class="scroll" id="catalog"></div></details></section>
+<section><h2>How to interpret these comparisons</h2><ul id="notes"></ul></section>
+</main>
+<script>
+const report=/*REPORT*/null;
+const $=id=>document.getElementById(id),{summary:s,plot:p,settings:o}=report;
+const el=(tag,t)=>{const x=document.createElement(tag);x.textContent=t;return x};
+const num=x=>x===""||x==null?"—":Number(x).toLocaleString("en-US",{maximumSignificantDigits:4});
+const pretty=s=>s.replaceAll("_"," ").replace(/^\w/,x=>x.toUpperCase());
+function table(id,head,rows){
+ const t=el("table",""),h=t.insertRow();
+ for(const name of head)h.append(el("th",name));
+ for(const row of rows){const r=t.insertRow();for(const value of row)r.insertCell().textContent=value}
+ $(id).replaceChildren(t)
+}
+$("meta").textContent=s.mode+" · v"+report.version;
+$("intro").textContent=s.runs+" runs including controls · "+s.datasets+" dataset(s) · "+o.draws+" bootstrap resamples · "+o.assay;
+$("warning").textContent=s.failed+" failed runs · "+s.empty+" runs with empty samples · "+s.omitted+" omitted comparisons";
+$("problems").open=!!(s.failed+s.empty+s.omitted);
+$("guide").textContent="Study design guide · "+p.catalog.length+" candidate steps";
+for(const d of new Set(p.runs.map(r=>r.dataset)))$("dataset").add(new Option(d,d));
+table("catalog",["Step","Candidates","Settings","Inspect","Compatibility"],p.catalog.map(r=>[r.label,r.tools.join(", "),r.settings,r.inspect,r.compatibility]));
+table("failures",["Run","Dataset","Background","Step","Tool","Setting","Status","Reason"],p.runs.filter(r=>r.outcome!=="finished").map(r=>[r.run,r.dataset,r.background,r.step,r.tool,r.setting,r.outcome,r.message]));
+table("omitted",["Dataset","Background","Step","Stage","Reason"],p.omitted.map(r=>[r.dataset,r.background,r.step,r.stage,r.reason]));
+for(const t of report.notes)$("notes").append(el("li",t));
+let selected;
+function render(){
+ const measure=$("metric").value,stage=$("stage").value,dataset=$("dataset").value,noise=$("noise").value;
+ const match=r=>r.measure===measure&&r.stage===stage&&r.dataset===dataset;
+ const data=p.impact.filter(match).sort((a,b)=>b.total-a.total);
+ $("detail").hidden=!data.length;
+ $("chart").replaceChildren();
+ $("hint").textContent=data.length?({depth:"Variance of assigned counts per sample.",richness:"Variance of detected feature totals.",composition:"Sum of feature proportion variances.",counts:"Sum of raw feature count variances."})[measure]:"No comparable results for this selection. Inspect the omitted comparisons.";
+ if(!data.length)return;
+ const max=Math.max(...data.map(r=>Math.max(r.total,+r[noise])))||1;
+ const width=v=>100*v/max+"%";
+ if(!data.some(r=>r.step===selected))selected=data[0].step;
+ for(const r of data){
+ const b=el("button",""),track=el("div","");track.className="track";
+ b.setAttribute("aria-pressed",r.step===selected);
+ for(const key of ["across","within"]){
+ const part=el("span","");part.className=key;part.style.width=width(r[key]);track.append(part)}
+ if(r[noise]!==""){const mark=el("i","");mark.className="tick";mark.style.left=width(r[noise]);track.append(mark)}
+ b.append(el("b",pretty(r.step)),track,el("strong",num(r.total)));
+ b.title="Across "+num(r.across)+" · within "+num(r.within)+" · floor "+num(r[noise]);
+ b.onclick=()=>{selected=r.step;render()};$("chart").append(b)
+ }
+ const row=data.find(r=>r.step===selected);
+ $("name").textContent=pretty(selected)+" · "+$("stage").selectedOptions[0].text;
+ $("text").textContent=row.backgrounds+" backgrounds · "+num(row.units)+" independent units · "+row.excluded_samples+" excluded sample comparisons. "+(row.across_estimable?"":"Single-tool backgrounds cannot estimate differences between tools. ");
+ table("stats",["Across","Within","Total","95% interval","Across share","Background range","Rerun","Halves"],[[num(row.across),num(row.within),num(row.total),row.low95===""?"—":num(row.low95)+" – "+num(row.high95),row.across_share===""?"—":num(row.across_share*100)+"%",num(row.background_min)+" – "+num(row.background_max),num(row.repeat_floor),num(row.half_floor)]]);
+ table("bg",["Background","Tools","Choices","Samples","Across","Within","Total","Rerun","Halves"],p.backgrounds.filter(r=>match(r)&&r.step===selected).map(r=>[r.background,r.tools,r.settings,r.samples,num(r.across),num(r.within),num(r.total),num(r.repeat_floor),num(r.half_floor)]));
+ const runs=p.runs.filter(r=>r.dataset===dataset&&r.step===selected&&r.role==="choice");
+ table("methods",["Run","Background","Tool","Setting","Status","Rationale"],runs.map(r=>[r.run,r.background,r.tool,r.setting,r.outcome,r.reason||"Not supplied"]));
+ const top=p.top.filter(r=>match(r)&&r.step===selected);
+ $("featurebox").hidden=!top.length;
+ table("features",["Feature","Mean contribution"],top.map(r=>[r.feature,num(r.score/row.backgrounds)]));
+}
+for(const id of ["dataset","metric","stage","noise"])$(id).onchange=render;
+render();
+</script></html>

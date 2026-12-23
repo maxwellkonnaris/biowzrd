@@ -55,8 +55,8 @@ def load(path, budget):
 
 
 def align(paths, labels, shared):
-    if not 2 <= len(paths) <= 16:
-        raise ValueError("Choose 2 to 16 count matrices")
+    if not 2 <= len(paths) <= 64:
+        raise ValueError("Choose 2 to 64 count matrices")
     if len(set(p.resolve() for p in paths)) != len(paths):
         raise ValueError("Choose distinct input files")
     sources, blocks = [], []
