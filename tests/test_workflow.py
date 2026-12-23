@@ -1,7 +1,6 @@
 import gzip
 import json
 import math
-from itertools import combinations
 
 import pytest
 
@@ -16,12 +15,12 @@ def test_demo_integrated(tmp_path):
     out = tmp_path / "result"
     summary = workflow.analyze(out, demo=True, hash_inputs=True)["summary"]
     assert summary["reads"] == 16 and summary["counts"] == 783 and summary["bases"] == 1600
-    assert summary["global_p"] == pytest.approx(2 / 70)
+    assert "aldex3_features" not in summary
     assert reports.verify(out)["verified"] >= 30
     assert all(len(r["sha256"]) == 64 for r in read(out / "files.tsv"))
     assert len(read(out / "distances.tsv")) == 28
     assert len(read(out / "joined.tsv")) == 8
-    assert read(out / "global_test.tsv")[0]["assignments"] == "70"
+    assert not (out / "contrast.tsv").exists()
     with pytest.raises(FileExistsError):
         workflow.analyze(out, demo=True)
     with (out / "example-counts.tsv").open("a") as f:
@@ -30,7 +29,7 @@ def test_demo_integrated(tmp_path):
         reports.verify(out)
 
 
-def test_pairing_and_rng(tmp_path):
+def test_reject_incomplete_pair(tmp_path):
     counts, metadata, _ = workflow.example(tmp_path)
     args = dict(
         counts=counts,
@@ -41,47 +40,11 @@ def test_pairing_and_rng(tmp_path):
         pair="Pair",
         pseudocount=0.5,
     )
-    workflow.analyze(tmp_path / "paired", **args)
-    g = read(tmp_path / "paired/global_test.tsv")[0]
-    assert g["assignments"] == "16" and g["design"] == "paired"
-    assert float(g["p"]) == pytest.approx(2 / 16)
-    for i in range(2):
-        workflow.analyze(tmp_path / str(i), permutations=7, **args)
-    assert read(tmp_path / "0/contrast.tsv") == read(tmp_path / "1/contrast.tsv")
-    assert min(float(row["p"]) for row in read(tmp_path / "0/contrast.tsv")) >= 1 / 8
     bad = tmp_path / "bad.tsv"
     bad.write_text(metadata.read_text().replace("S08\tB\t4", "S08\tB\t1"))
     with pytest.raises(ValueError, match="pair"):
         workflow.analyze(tmp_path / "bad", **{**args, "metadata": bad})
     assert (tmp_path / "bad/INCOMPLETE").exists()
-
-
-@pytest.mark.parametrize("k", [2, 3, 4])
-def test_unbalanced_exact(k):
-    values = [-4.0, -2.0, -1.0, 3.0, 4.0, 9.0, 13.0]
-    ids = list("abcdefg")
-    result, global_test, _ = workflow.compare(
-        ["a", "b"],
-        ids,
-        [[v, -v] for v in values],
-        {s: "x" if i < k else "y" for i, s in enumerate(ids)},
-        "x",
-        "y",
-        None,
-        999,
-        123,
-    )
-
-    def difference(subset):
-        other = set(values) - set(subset)
-        return sum(subset) / k - sum(other) / len(other)
-
-    observed = difference(values[:k])
-    p = sum(abs(difference(s)) >= abs(observed) - 1e-10 for s in combinations(values, k)) / math.comb(
-        7, k
-    )
-    assert result[0]["delta_clr"] == pytest.approx(observed)
-    assert result[0]["p"] == result[1]["q_bh"] == global_test["p"] == p
 
 
 @pytest.mark.parametrize(
@@ -93,7 +56,7 @@ def test_unbalanced_exact(k):
         {"case": "B", "control": "Z", "group": "Group", "pseudocount": 0.5},
         {"group": "Group", "case": "B", "control": "A", "pseudocount": 0},
         {"group": "Group", "case": "B", "control": "A", "pseudocount": 0.5, "pair": "Sample"},
-        {"group": "Group", "case": "B", "control": "A", "pseudocount": 0.5, "permutations": 100001},
+        {"group": "Group", "case": "B", "control": "A", "pseudocount": 0.5, "draws": 100001},
         {"demo": True},
         {"pseudocount": float("inf")},
         {"min_samples": 9},

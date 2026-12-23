@@ -141,12 +141,12 @@ def count_parts(path, minimum, distances, pseudocount, metadata, group, key, pca
             "Group summaries weight each sample equally and do not adjust for covariates or repeated measurements."
         )
     if comparison:
-        from .workflow import compare
+        from .aldex import compare
 
-        results, details, explanation = compare(features, samples, logs, lookup, **comparison)
-        sections = {"contrast": results, "global_test": [details], **sections}
+        results, details, explanation = compare(features, samples, data, lookup, **comparison)
+        sections = {"contrast": results, "aldex3_model": [details], **sections}
         notes[1] = (
-            "Diversity and fraction summaries are descriptive. Group tests concern relative composition only."
+            "Diversity and fraction summaries are descriptive. Only ALDEx3 supplies differential-abundance tests."
         )
         notes.extend(explanation)
     if distances:

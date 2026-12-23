@@ -39,6 +39,12 @@ def doctor():
             report["dada2"] = result.returncode == 0 and result.stdout.strip() == "TRUE"
         except (OSError, subprocess.TimeoutExpired):
             report["dada2"] = False
+    from .aldex import runtime
+
+    try:
+        report["ALDEx3"] = runtime()
+    except (ImportError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        report["ALDEx3"] = {"available": False, "reason": str(exc)}
     return {"core": "ready", "optional": report}
 
 
