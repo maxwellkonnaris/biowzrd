@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "biowzrd"
-version = "0.5.0rc1"
-description = "Public sequencing metadata, read integrity checks and portable microbiome analysis tools"
+version = "0.6.0rc1"
+description = "Reproducible public sequencing analysis, study imports, assay QC and ALDEx3 workflows"
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{name = "Maxwell A. Konnaris"}]
-keywords = ["bioinformatics", "FASTQ", "metadata", "microbiome"]
+keywords = ["bioinformatics", "FASTQ", "metadata", "microbiome", "RNA-seq", "GEO", "ALDEx3"]
 
 [project.urls]
 Repository = "https://github.com/maxwellkonnaris/biowzrd"

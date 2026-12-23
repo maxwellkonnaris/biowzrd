@@ -83,6 +83,7 @@ def definition(name, parser):
             "kegg",
             "search",
             "discover",
+            "geo",
             "download",
             "hmp",
         ),

@@ -27,7 +27,16 @@ The following names are relative to **--inputs**. Use tab-delimited text with a 
 | featurecounts, featurecounts-da | samples.tsv, featureCounts.txt | Integer featureCounts import and count analysis |
 | single-cell, single-cell-da | samples.tsv, barcodes.tsv and matrix/ | 10x QC and summed sample counts, optionally ALDEx3 |
 | sensitivity-da | samples.tsv, counts.tsv | Three ALDEx3 fits with matched seeds and a side-by-side table |
+| geo-study | raw.tsv.gz and series.txt.gz from the GEO import | Matched sample sheet, counts, library and feature summaries |
+| gdc, gdc-da | samples.tsv and star/ | Unstranded GDC STAR gene counts, annotations and optional ALDEx3 |
+| salmon, kallisto, rsem | samples.tsv and folder named for the recipe | Fractional estimates and TPM matrices, library totals |
+| fastqc | qc/ with *_fastqc.zip or *summary.txt files | Per-file and per-module flags |
+| peaks | peaks/ with BED, narrowPeak or broadPeak files | Merged intervals, coverage and pairwise Jaccard |
+| methylation | sites.cov | Depth-weighted methylation fractions |
+| variants | cohort.vcf | Filter status, call rate and diploid heterozygosity |
 | enrichment | selected.txt, tested.txt, sets.gmt | Overrepresentation among the eligible tested IDs |
+
+[Public study file layouts, examples and limitations](public-studies.md) cover the GEO, expression and assay recipes.
 
 For 10x data, place **matrix.mtx**, **features.tsv** and **barcodes.tsv** in **matrix/**. These can also be gzip compressed. The separate **barcodes.tsv** one level up must contain **Barcode** and **Sample**. Prepare the relevant cell population and modality before aggregation. Define each sample as a biological unit under one condition. For a matched design use separate sample IDs and a subject column. Treating every cell as an independent replicate is not supported. For cohort analyses, read basenames must match sample IDs. The quality stage does not infer feature counts from FASTQ.
 

@@ -207,6 +207,7 @@
       #example .bar {
         position: relative;
       }
+      #publicStart button,
       #example button {
         flex-shrink: 0;
       }
@@ -344,6 +345,21 @@
         border: 1px solid var(--line);
         margin-top: 10px;
       }
+      #trait {
+        margin: 12px 0;
+      }
+      #trait + div {
+        display: flex;
+        gap: 8px 20px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+        overflow-wrap: anywhere;
+      }
+      #next {
+        flex-wrap: wrap;
+        justify-content: start;
+        margin: 14px 0;
+      }
       #exports {
         display: flex;
         gap: 8px;
@@ -368,6 +384,7 @@
         .grid {
           grid-template-columns: 1fr;
         }
+        #publicStart .bar,
         #example .bar {
           align-items: start;
           flex-direction: column;
@@ -468,12 +485,22 @@
             <button id="try">Run example →</button>
           </div>
         </section>
+        <section id="publicStart">
+          <div class="bar">
+            <div>
+              <h2>Explore a public study</h2>
+              <p>GSE52778 · 16 human airway samples · RNA counts and treatment groups</p>
+            </div>
+            <button id="airway">Preview GEO study →</button>
+          </div>
+        </section>
         <section id="results" hidden aria-live="polite">
           <div class="bar">
             <h2 id="outcome"></h2>
             <button class="primary" id="view" hidden>Open report ↗</button>
           </div>
           <p id="message"></p>
+          <div class="bar" id="next"></div>
           <div id="exports"></div>
           <details>
             <summary>Result JSON</summary>
@@ -539,6 +566,8 @@
         previewUrl;
       const groups = {
         Workflows: "pipeline replay catalog",
+        "Public studies": "geo geo-import subset gdc quant",
+        "Assay quality": "fastqc peaks methylation variants",
         Analysis: "analyze counts cells enrich featurecounts combine tree",
         "Find public data": "search discover runs download pubmed mgnify mgrast kegg hmp",
         "Reads & quality": "study inspect validate inventory qc fastp-report kmers profile counts-16s",
@@ -546,6 +575,15 @@
         "Models & utilities": "tokenize embed verify doctor theme studio demo",
       };
       const names = {
+        geo: "Get GEO counts",
+        "geo-import": "Import local GEO files",
+        subset: "Select a cohort",
+        gdc: "GDC STAR counts",
+        quant: "Transcript estimates",
+        fastqc: "FastQC reports",
+        peaks: "Peak overlap",
+        methylation: "Methylation coverage",
+        variants: "Genotype quality",
         pipeline: "Run a pipeline",
         replay: "Replay a run",
         catalog: "Workflow library",
@@ -639,6 +677,7 @@
             pair: "Pair ID column",
             hash_inputs: "Hash read files",
             pseudocount: "CLR pseudocount",
+            execute: "Execute transfer",
             demo: "Use example data",
           }[k] || k.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
         const row = el("div", null, "row");
@@ -674,7 +713,7 @@
         inputs = {};
         $("rail").classList.remove("show");
         $("error").hidden = $("results").hidden = true;
-        $("example").hidden = t.name !== "analyze";
+        $("example").hidden = $("publicStart").hidden = t.name !== "analyze";
         $("form").hidden = false;
         nav();
         $("category").textContent = category(t.name) + " / " + t.name;
@@ -724,7 +763,7 @@
             let v = values[k];
             if (k === "output" && v == null) {
               const dir =
-                "pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                "geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
                   .split(" ")
                   .includes(t.name);
               const ext =
@@ -747,6 +786,15 @@
             const files = {
               sensitivity: "counts.tsv and samples.tsv. Compares zero, chosen and double gamma",
               example: "Runs on synthetic data. No input folder is required.",
+              "geo-study": "raw.tsv.gz and series.txt.gz from Get GEO counts",
+              gdc: "star/ with unstranded STAR counts and samples.tsv with Sample and File",
+              salmon: "salmon/ with quant.sf files named by sample and samples.tsv with Sample and File",
+              kallisto: "kallisto/ with abundance tables and samples.tsv with Sample and File",
+              rsem: "rsem/ with gene estimates and samples.tsv with Sample and File",
+              fastqc: "qc/ with FastQC ZIP or summary files",
+              peaks: "peaks/ with two or more BED or peak files on the same build",
+              methylation: "sites.cov with sorted Bismark coverage",
+              variants: "cohort.vcf with sample genotypes",
               metadata: "samples.tsv",
               bulk: "counts.tsv and samples.tsv",
               cohort: "counts.tsv, samples.tsv and reads/",
@@ -761,6 +809,7 @@
               (base === "example" ? "" : "In the input folder, supply ") +
               files[base] +
               (da ? " · ALDEx3 only. Check the group labels before running." : "");
+            for (const k of ["group", "case", "control"]) inputs[k].required = da;
             for (const k of ["group", "case", "control", "pair", "draws", "gamma", "seed"])
               inputs[k].closest("label").hidden = !da;
           };
@@ -768,6 +817,14 @@
           display();
         }
         $("submit").textContent = analysis ? "Run analysis →" : "Run tool →";
+        if (t.name === "geo") {
+          const label = () =>
+            ($("submit").textContent = inputs.execute.checked
+              ? "Download and import →"
+              : "Preview files →");
+          inputs.execute.onchange = label;
+          label();
+        }
         window.scrollTo(0, 0);
       }
       function request() {
@@ -814,16 +871,100 @@
         const job = jobs.find((j) => j.id === chosen);
         if (job && job.command === active.name) show(job);
       }
+      function cohortPicker(rows) {
+        const panel = el("div"),
+          select = el("select"),
+          options = el("div");
+        select.id = "trait";
+        select.setAttribute("aria-label", "Sample annotation");
+        select.append(new Option("Choose a sample annotation…", ""));
+        for (const key of Object.keys(rows[0])) {
+          if (key !== "Sample") select.append(new Option(key, key));
+        }
+        select.onchange = () => {
+          inputs.column.value = select.value;
+          inputs.values.value = "";
+          options.replaceChildren();
+          if (!select.value) return;
+          const counts = new Map();
+          for (const row of rows) {
+            const value = row[select.value];
+            if (value?.trim()) counts.set(value, (counts.get(value) || 0) + 1);
+          }
+          for (const [value, n] of counts) {
+            const choice = el("label", null, "row"),
+              check = el("input");
+            check.type = "checkbox";
+            check.value = value;
+            check.onchange = () =>
+              (inputs.values.value = [...options.querySelectorAll("input:checked")]
+                .map((x) => x.value)
+                .join("\n"));
+            choice.append(check, document.createTextNode(value + " (" + n + ")"));
+            options.append(choice);
+          }
+        };
+        panel.append(el("h2", "Choose samples from this study"), select, options);
+        $("fields").prepend(panel);
+      }
       function show(j) {
         $("results").hidden = false;
         $("outcome").textContent = title(j.command) + " · " + j.state;
         $("view").hidden = !j.files?.includes("report.html");
         $("json").textContent = JSON.stringify(j.result || j.request, null, 2);
         $("exports").replaceChildren();
+        const next = $("next");
+        next.replaceChildren();
+        const follow = (label, command, args) =>
+          next.append(
+            button(label, () =>
+              choose(
+                catalog.find((t) => t.name === command),
+                args,
+              ),
+            ),
+          );
+        const dir = j.request.arguments.output;
+        if (j.result?.result?.plan_only && j.command === "geo") {
+          follow("Prepare download →", "geo", { ...j.request.arguments, execute: true });
+        }
+        if (j.files?.includes("counts.tsv") && j.files.includes("samples.tsv")) {
+          next.append(
+            button("Select a cohort →", async () => {
+              const data = JSON.parse(await (await get("report.json")).text());
+              const samples = data.sections.find((s) => s.name === "samples");
+              choose(
+                catalog.find((t) => t.name === "subset"),
+                { counts: dir + "/counts.tsv", metadata: dir + "/samples.tsv" },
+              );
+              if (
+                samples?.rows.length &&
+                samples.total === samples.rows.length &&
+                samples.columns === Object.keys(samples.rows[0]).length
+              )
+                cohortPicker(samples.rows);
+            }),
+          );
+          follow("Analyze counts →", "pipeline", { recipe: "bulk", inputs: dir });
+          if (j.command === "subset")
+            follow("Set up ALDEx3 →", "pipeline", {
+              recipe: "bulk-da",
+              inputs: dir,
+              group: j.request.arguments.column,
+              case: "",
+              control: "",
+            });
+          if (j.files.includes("series.txt.gz"))
+            follow("Run from source files →", "pipeline", { recipe: "geo-study", inputs: dir });
+        }
+        next.hidden = !next.childElementCount;
         const data = j.result?.result;
         $("message").textContent =
           j.result?.error?.message ||
           (data?.directory && data.directory.replace($("location").textContent, ".")) ||
+          (data?.plan_only && j.command === "geo"
+            ? "Preview only. Check the two file URLs under Result JSON, then prepare the download."
+            : "") ||
           data?.output ||
           (data ? JSON.stringify(data) : "Working locally. Keep biowzrd running.");
         const get = (name) => api("export?id=" + j.id + "&name=" + encodeURIComponent(name), null, true);
@@ -915,6 +1056,13 @@
       $("search").oninput = nav;
       $("form").onsubmit = (e) => {
         e.preventDefault();
+        run(request());
+      };
+      $("airway").onclick = () => {
+        choose(
+          catalog.find((t) => t.name === "geo"),
+          { accession: "GSE52778" },
+        );
         run(request());
       };
       $("try").onclick = () =>

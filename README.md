@@ -1,12 +1,18 @@
 # biowzrd
 
-Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 40-tool catalog.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 49-tool catalog.
 
-**0.5.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.6.0rc1** · Python 3.10+ · GPL-3.0-only
+
+## Start with a public study
+
+Open the workbench and choose **Preview GEO study → Prepare download → Download and import**. Review the transfer before confirming. The example retrieves [GSE52778](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE52778) from NCBI. Open the report to inspect sample annotations and library sizes. Choose **Select a cohort** to pick treatments, **Analyze counts** for a descriptive report, or **Run from source files** for an offline replayable workflow. [Follow the worked example](docs/public-studies.md).
+
+Have your own files? Import GDC STAR counts, Salmon, kallisto or RSEM tables. Review FastQC flags, compare peak coverage, or summarize genotype calls and methylation. These tools consume existing study products. They do not perform alignment, peak detection or variant calling.
 
 ## Reproducible pipelines
 
-Choose from [16 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 30 external nf-core projects. It can check for updates weekly without changing saved analyses.
+Choose from [26 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 30 external nf-core projects. It can check for updates weekly without changing saved analyses.
 
 ~~~sh
 python biowzrd.pyz pipeline -o first-run
@@ -53,7 +59,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.5.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.6.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

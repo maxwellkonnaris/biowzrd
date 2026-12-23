@@ -13,11 +13,14 @@ from pathlib import Path
 from . import (
     __version__,
     archives,
+    assays,
     automation,
+    expression,
     importers,
     inspectors,
     matrix,
     pipelines,
+    public,
     reads,
     registry,
     reports,
@@ -153,6 +156,64 @@ def parser():
     c.add_argument("--key", default="Barcode")
     c.add_argument("--sample", default="Sample", help="Sample ID column")
     out(c)
+    c = cmd(
+        "geo",
+        "Plan an NCBI GEO raw RNA count and Series Matrix import. Enable execute to download.",
+        "GSE52778 --execute -o airway",
+    )
+    c.add_argument("accession", help="GEO Series ID, for example GSE52778")
+    c.add_argument(
+        "--build",
+        choices=public.BUILDS,
+        default=public.BUILDS[0],
+        help="Build named on the GEO raw count file",
+    )
+    c.add_argument(
+        "--execute", action="store_true", help="Download both files and create a study report"
+    )
+    out(c)
+    c = cmd("geo-import", "Match a local GEO raw integer matrix to a Series Matrix by GSM accession.")
+    c.add_argument("--counts", required=True, type=Path)
+    c.add_argument("--series", required=True, type=Path)
+    out(c)
+    c = cmd(
+        "subset",
+        "Select samples by exact metadata values. Export aligned counts and sample annotations.",
+    )
+    c.add_argument("--counts", required=True, type=Path)
+    c.add_argument("--metadata", required=True, type=Path, help="Sample sheet with a Sample column")
+    c.add_argument("--column", required=True, help="Metadata column, e.g. trait_treatment")
+    c.add_argument("--values", nargs="+", required=True, help="Values to keep")
+    out(c)
+    for name, desc in [
+        ("gdc", "Combine GDC STAR raw gene counts with matching annotations."),
+        ("quant", "Compare Salmon, kallisto or RSEM abundance estimates without rounding."),
+    ]:
+        c = cmd(name, desc)
+        c.add_argument("directory", type=Path, help="Folder with one file per sample")
+        c.add_argument(
+            "--metadata",
+            required=True,
+            type=Path,
+            help="Sheet with Sample and File columns. Use filenames without folders.",
+        )
+        if name == "gdc":
+            c.add_argument("--strand", choices=expression.STRANDS, default="unstranded")
+        else:
+            c.add_argument("--method", required=True, choices=list(expression.FORMATS))
+        out(c)
+    for name, desc in [
+        ("fastqc", "Combine FastQC ZIP reports or summary.txt files."),
+        ("peaks", "Compare BED or narrowPeak coverage for 2–50 files on one genome build."),
+        ("variants", "Check missingness, filter status and heterozygosity in a genotype VCF."),
+        ("methylation", "Summarize sorted Bismark coverage by chromosome and total depth."),
+    ]:
+        c = cmd(name, desc)
+        c.add_argument("directory" if name in ("fastqc", "peaks") else "path", type=Path)
+        if name == "methylation":
+            c.add_argument("--min-depth", type=positive, default=1)
+        out(c)
+
     c = cmd("featurecounts", "Convert an integer featureCounts export into a count matrix.")
     c.add_argument("path", type=Path)
     out(c)
@@ -384,7 +445,7 @@ def parser():
     )
     c.add_argument("path", nargs="?", default="-")
     c.add_argument(
-        "--allow-transfer", action="store_true", help="Permit explicit HMP and ENA read downloads"
+        "--allow-transfer", action="store_true", help="Permit explicit GEO, HMP and ENA downloads"
     )
     c.add_argument(
         "--plan", action="store_true", help="Validate argument types without running any tools"
@@ -417,6 +478,19 @@ def demo(folder):
 
 def dispatch(a):
     cmd = a.command
+    handlers = {
+        "geo": public.geo,
+        "geo-import": public.geo_import,
+        "subset": public.subset,
+        "gdc": expression.gdc,
+        "quant": expression.quant,
+        "peaks": assays.peaks,
+        "variants": assays.variants,
+        "methylation": assays.methylation,
+        "fastqc": assays.fastqc,
+    }
+    if cmd in handlers:
+        return handlers[cmd](**{k: v for k, v in vars(a).items() if k not in ("command", "json")})
     if cmd in ("catalog", "pipeline", "replay"):
         fn = {"catalog": registry.catalog, "pipeline": pipelines.run, "replay": pipelines.replay}[cmd]
         return fn(**{k: v for k, v in vars(a).items() if k not in ("command", "json")})

@@ -1,0 +1,29 @@
+[
+  {
+    "command": "geo-import",
+    "arguments": {
+      "counts": "inputs/raw.tsv.gz",
+      "series": "inputs/series.txt.gz",
+      "output": "imported"
+    }
+  },
+  {
+    "command": "subset",
+    "arguments": {
+      "counts": "steps/imported/counts.tsv",
+      "metadata": "steps/imported/samples.tsv",
+      "column": "trait_treatment",
+      "values": ["Untreated", "Dexamethasone"],
+      "output": "paired"
+    }
+  },
+  {
+    "command": "analyze",
+    "arguments": {
+      "counts": "steps/paired/counts.tsv",
+      "metadata": "steps/paired/samples.tsv",
+      "group": "trait_treatment",
+      "output": "study"
+    }
+  }
+]

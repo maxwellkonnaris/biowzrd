@@ -12,6 +12,14 @@ from pathlib import Path
 from . import __version__, aldex, automation, reads, reports, tables, tools
 
 ALLOWED = {
+    "geo-import",
+    "subset",
+    "gdc",
+    "quant",
+    "fastqc",
+    "peaks",
+    "methylation",
+    "variants",
     "analyze",
     "study",
     "counts",
@@ -101,7 +109,36 @@ def recipes(group="Group", case="B", control="A", pair=None, gamma=0.5, draws=20
             )
         ],
     }
-    for name in ("bulk", "featurecounts", "single-cell", "cohort"):
+    library.update(
+        {
+            "geo-study": [
+                step(
+                    "geo-import", "imported", counts="inputs/raw.tsv.gz", series="inputs/series.txt.gz"
+                ),
+                step(
+                    "analyze",
+                    "study",
+                    counts="steps/imported/counts.tsv",
+                    metadata="steps/imported/samples.tsv",
+                ),
+            ],
+            "gdc": [
+                qc,
+                step("gdc", "genes", directory="inputs/star", metadata=meta),
+                step("analyze", "study", counts="steps/genes/counts.tsv", metadata=meta),
+            ],
+            "fastqc": [step("fastqc", "quality", directory="inputs/qc")],
+            "peaks": [step("peaks", "overlap", directory="inputs/peaks")],
+            "methylation": [step("methylation", "coverage", path="inputs/sites.cov")],
+            "variants": [step("variants", "genotypes", path="inputs/cohort.vcf")],
+        }
+    )
+    for method in ("salmon", "kallisto", "rsem"):
+        library[method] = [
+            qc,
+            step("quant", "estimates", method=method, directory="inputs/" + method, metadata=meta),
+        ]
+    for name in ("bulk", "featurecounts", "single-cell", "cohort", "gdc"):
         previous = library[name]
         library[name + "-da"] = [
             *previous[:-1],

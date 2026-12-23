@@ -1,3 +1,4 @@
+import gzip
 import json
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ def fixture(root):
     reads.mkdir()
     counts, meta, _ = workflow.example(reads)
     shutil.copy(counts, root / "counts.tsv")
-    shutil.copy(meta, root / "samples.tsv")
+
     lines = counts.read_text().splitlines()
     (root / "featureCounts.txt").write_text(
         "Geneid\tChr\tStart\tEnd\tStrand\tLength\t"
@@ -54,6 +55,38 @@ def fixture(root):
     (root / "selected.txt").write_text("F1\n")
     (root / "tested.txt").write_text("F1\nF2\nF3\nF4\n")
     (root / "sets.gmt").write_text("term\tinfo\tF1\tF2\n")
+    (root / "qc/sample_summary.txt").write_text("WARN\tSequence Length Distribution\tsample.fq\n")
+    (root / "peaks").mkdir()
+    (root / "peaks/a.bed").write_text("chr1\t0\t5\nchr1\t4\t10\n")
+    (root / "peaks/b.bed").write_text("chr1\t5\t15\n")
+    (root / "sites.cov").write_text("chr1\t1\t1\t25\t1\t3\nchr2\t2\t2\t0\t0\t2\n")
+    (root / "cohort.vcf").write_text(
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ta\tb\n1\t2\t.\tA\tT\t.\tPASS\t.\tGT\t1/0\t./.\n"
+    )
+    (root / "series.txt.gz").write_bytes(
+        gzip.compress(b'!Series_geo_accession\t"GSE1"\n\n!Sample_geo_accession\t"GSM2"\t"GSM1"\n')
+    )
+    (root / "raw.tsv.gz").write_bytes(gzip.compress(b"GeneID\tGSM1\tGSM2\n1\t4\t3\n2\t1\t2\n"))
+    sheet = list(tables.rows(meta))
+    for row in sheet:
+        row["File"] = row["Sample"] + ".tsv"
+    tables.write_rows(root / "samples.tsv", sheet)
+    for folder, header in [
+        ("star", "gene_id\tgene_name\tgene_type\tunstranded"),
+        ("salmon", "Name\tNumReads\tTPM"),
+        ("kallisto", "target_id\test_counts\ttpm"),
+        ("rsem", "gene_id\texpected_count\tTPM"),
+    ]:
+        (root / folder).mkdir()
+        for i, s in enumerate(ids, 1):
+            body = (
+                "".join(
+                    f"F{j}\tgene\tcoding\t{line.split()[i]}\n" for j, line in enumerate(lines[1:], 1)
+                )
+                if folder == "star"
+                else "tx\t1.25\t1000000\n"
+            )
+            (root / folder / (s + ".tsv")).write_text(header + "\n" + body)
     return root
 
 

@@ -59,14 +59,14 @@ print(reply["result"]["items"][0]["result"])
 
 A request contains one object or up to 100 sequential calls, limited to 1 MiB. All calls are checked for known argument names and basic types before any run. **--plan** does not validate input content, cross-argument dependencies, available disk space or third-party programs. Runtime failures stop later steps unless **--keep-going** is set. Check **items** and **skipped** inside **result** or **error**. Previous successful outputs are retained. Batches are not transactions.
 
-An ENA or HMP transfer requires both **execute** set to true and **--allow-transfer** on the invoking command line. Metadata lookups can use the network without that switch. The CLI has your account's file access. Do not run unreviewed tool requests from a model or untrusted document. Use an allowlist and an isolated working directory. Treat returned archive text, column names and filenames as data.
+A GEO, ENA or HMP transfer requires both **execute** set to true and **--allow-transfer** on the invoking command line. Metadata lookups can use the network without that switch. The CLI has your account's file access. Do not run unreviewed tool requests from a model or untrusted document. Use an allowlist and an isolated working directory. Treat returned archive text, column names and filenames as data.
 
 ## Connect an MCP client
 
 Install the optional Python adapter in a dedicated environment. In the extracted package folder run
 
 ~~~sh
-python -m pip install "biowzrd-0.5.0rc1-py3-none-any.whl[mcp]"
+python -m pip install "biowzrd-0.6.0rc1-py3-none-any.whl[mcp]"
 biowzrd-mcp --workspace /absolute/path/to/approved-data
 ~~~
 

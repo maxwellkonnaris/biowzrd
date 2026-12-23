@@ -4,6 +4,8 @@
 
 Extract a standalone archive to a writable project folder. Open **biowzrd** or **biowzrd.exe** in the extracted **native** folder. The application starts a local browser session. It creates **biowzrd-workspace** beside the executable. Keep the terminal open and choose **Run example**, then **Open report**. On systems without a file association, run **./biowzrd** in that folder. Use **Ctrl+C** in the terminal to stop the session after jobs finish.
 
+For a real dataset, choose **Preview GEO study** and follow [the public study guide](public-studies.md). The first click only previews the files. Downloads require confirmation.
+
 The example pairs eight synthetic sample IDs across a four-feature count matrix, a sample sheet and 16 tiny read files. Expect 783 counts and 16 reads. The counts were supplied independently. You can find them in the results folder alongside the report and reuse them as inputs. The default example is descriptive. Use the example-da pipeline with ALDEx3 to test a contrast.
 
 Use the universal download if you prefer a Python app or your system blocks unsigned software. With Python 3.10 or newer, run **python biowzrd.pyz**. For a folder you already have, run **python biowzrd.pyz workbench --workspace my-study**. The installed command uses **biowzrd workbench --workspace my-study**. The program binds only to the local computer. If the browser does not open automatically, follow the printed link. Keep that link private.
@@ -50,10 +52,10 @@ biowzrd enrich selected.txt tested.txt pathways.gmt -o enrichment
 
 ## Installation options
 
-The standalone app bundles a Python interpreter, NumPy, Biopython and tokenizers. All 40 catalog entries are visible. **Check installation** reports what else is present. The optional Python **full** extra installs the Python analysis, tree, tokenizer, MCP and embedding libraries together. In a clean environment with sufficient disk space, use the following command with the wheel from the universal archive.
+The standalone app bundles a Python interpreter, NumPy, Biopython and tokenizers. All 49 catalog entries are visible. **Check installation** reports what else is present. The optional Python **full** extra installs the Python analysis, tree, tokenizer, MCP and embedding libraries together. In a clean environment with sufficient disk space, use the following command with the wheel from the universal archive.
 
 ~~~sh
-python -m pip install "biowzrd-0.5.0rc1-py3-none-any.whl[full]"
+python -m pip install "biowzrd-0.6.0rc1-py3-none-any.whl[full]"
 biowzrd doctor
 ~~~
 
