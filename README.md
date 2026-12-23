@@ -1,8 +1,19 @@
 # biowzrd
 
-Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 52-tool catalog.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 53-tool catalog.
 
-**0.8.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.9.0rc1** · Python 3.10+ · GPL-3.0-only
+
+## Benchmark preprocessing
+
+Open **Benchmark preprocessing → Synthetic example → Run tool**. Try **Count matrices** to compare up to 16 processing methods on the same samples. Choose **FASTQ folder** to measure how trimming and filtering change read properties. Native builds include NumPy. The Python version needs the analysis extra for benchmarking.
+
+~~~sh
+biowzrd benchmark --demo -o benchmark-example
+biowzrd benchmark --matrices original.tsv filtered.tsv --labels Original Filtered -o benchmark
+~~~
+
+Open **benchmark/report.html**. Inspect total yield, detection changes, composition, feature variability and paired tests. Supply a block table for repeated donors. See [benchmarking methods and examples](docs/benchmark.md).
 
 ## Compare studies
 
@@ -77,7 +88,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.8.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.9.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

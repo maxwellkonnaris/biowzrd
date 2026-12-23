@@ -575,7 +575,7 @@
         timer,
         previewUrl;
       const groups = {
-        "Start here": "get quality compare",
+        "Start here": "get quality compare benchmark",
         Workflows: "pipeline replay catalog",
         "Public studies": "geo geo-import subset gdc quant",
         "Assay quality": "fastqc peaks methylation variants",
@@ -589,6 +589,7 @@
         get: "Download and check",
         quality: "Check a folder",
         compare: "Compare studies",
+        benchmark: "Benchmark preprocessing",
         geo: "Get GEO counts",
         "geo-import": "Import local GEO files",
         subset: "Select a cohort",
@@ -681,6 +682,13 @@
           {
             source: active.name === "get" ? "Study ID or file link" : "Source",
             counts: "Count matrix",
+            matrices: "Count matrices",
+            labels: "Method names",
+            design: "Method settings table",
+            blocks: "Repeated samples · block table",
+            shared: "Use shared IDs only",
+            trim: "Tail trim threshold",
+            min_mean: "Mean quality threshold",
             directory: "Input folder",
             output: "Save to",
             key: "ID column",
@@ -774,6 +782,8 @@
                   "demo",
                 ],
               }
+            : t.name === "benchmark"
+              ? {"Compare the same samples": ["matrices","output"], "Method settings and matching": ["labels","shared","design","blocks"], "Read settings": ["directory","feature","trim","min_mean"], "Example": ["demo"]}
             : t.name === "get"
               ? { "Public data": ["source", "metadata_only"], "Save location and GEO build": ["output", "build"] }
               : t.name === "quality"
@@ -803,7 +813,7 @@
             let v = values[k];
             if (k === "output" && v == null) {
               const dir =
-                "get quality compare geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                "get quality compare benchmark geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
                   .split(" ")
                   .includes(t.name);
               const ext =
@@ -814,6 +824,31 @@
           }
           block.append(grid);
           fields.append(block);
+        }
+        if (t.name === "benchmark") {
+          const mode = el("select");
+          mode.setAttribute("aria-label","Benchmark input");
+          for (const v of ["Count matrices","FASTQ folder","Synthetic example"]) mode.add(new Option(v,v));
+          fields.prepend(mode);
+          const [methods,reads,example] = fields.querySelectorAll("details");
+          example.hidden = true;
+          mode.onchange = () => {
+            const m = mode.selectedIndex;
+            inputs.matrices.closest("label").hidden = m !== 0;
+            methods.hidden = false;
+            inputs.labels.closest("label").hidden = inputs.shared.closest("label").hidden = m !== 0;
+            inputs.design.closest("label").querySelector("small").textContent = m ? "Optional table with method, trim_q, mean_q and optionally min_length and max_n. Omit the threshold options when using a table." : "Optional table with method and one column per processing choice.";
+            reads.hidden = m === 0;
+            reads.open = m === 1;
+            inputs.directory.closest("label").hidden = m !== 1;
+            inputs.demo.checked = m === 2;
+            inputs.directory.required = m === 1;
+            inputs.matrices.required = m === 0;
+            $("results").hidden = true;
+          };
+          mode.selectedIndex = values.demo ? 2 : values.directory ? 1 : 0;
+          mode.onchange();
+          inputs.matrices.placeholder = "original/counts.tsv\nfiltered/counts.tsv";
         }
         if (t.name === "get") {
           const field = inputs.source;
@@ -893,7 +928,7 @@
       function request() {
         const args = {};
         for (const [k, box] of Object.entries(inputs)) {
-          if (box.closest("label").hidden) continue;
+          if (box.closest("label").hidden || box.closest("details")?.hidden && k !== "demo") continue;
           const s = active.inputSchema.properties[k],
             v = box.value.trim();
           if (s.type === "boolean") {
@@ -1065,6 +1100,11 @@
             directory: dir,
             ...(j.command === "download" ? { manifest: j.request.arguments.manifest } : {}),
           });
+        }
+        for (const file of ["counts.tsv","estimated_counts.tsv"]) {
+          const path = imported ? "data/" + file : file;
+          if (j.files?.includes(path) || (imported && file === "counts.tsv"))
+            follow("Benchmark this matrix →", "benchmark", {matrices:[dir + "/" + file]});
         }
         if (imported || (j.files?.includes("counts.tsv") && j.files.includes("samples.tsv"))) {
           next.append(

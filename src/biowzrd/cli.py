@@ -95,6 +95,22 @@ def parser():
     c.add_argument("--plan-id", help="Require the same file list as a previous preview")
     out(c)
     c = cmd(
+        "benchmark",
+        "Compare preprocessing choices on the same samples. Use count matrices, a FASTQ folder or the built-in example.",
+        "--matrices original.tsv filtered.tsv -o sensitivity",
+    )
+    c.add_argument("--matrices", type=Path, nargs="+", help="One count matrix per method, feature rows and sample columns. Add one path per line.")
+    c.add_argument("--labels", nargs="+", help="Optional method names in matrix order, one per line")
+    c.add_argument("--design", type=Path, help="Optional table with method and one column per processing choice")
+    c.add_argument("--blocks", type=Path, help="Optional sample and block columns. Average differences within donor or block before testing.")
+    c.add_argument("--shared", action="store_true", help="Use only shared IDs and report all exclusions")
+    c.add_argument("--directory", type=Path, help="Folder of single-end or paired FASTQs")
+    c.add_argument("--feature", choices=["gc","length","quality"], help="Group reads by GC percentage, length or mean Phred")
+    c.add_argument("--trim", type=positive, help="Trim trailing bases below this Phred score (default 20)")
+    c.add_argument("--min-mean", type=positive, help="Minimum mean read quality for filtering (default 25)")
+    c.add_argument("--demo", action="store_true", help="Compare four choices on synthetic reads")
+    out(c)
+    c = cmd(
         "compare",
         "Compare verified study folders or quality reports. Each sample retains its study label.",
         "--studies study-a study-b -o comparison",
@@ -589,6 +605,12 @@ def dispatch(a):
         "methylation": assays.methylation,
         "fastqc": assays.fastqc,
     }
+    if cmd == "benchmark":
+        try:
+            from .benchmark import benchmark
+        except ImportError as exc:
+            raise ImportError("Benchmarking needs NumPy. Use the native app or install biowzrd[analysis].") from exc
+        handlers[cmd] = benchmark
     if cmd in handlers:
         return handlers[cmd](**{k: v for k, v in vars(a).items() if k not in ("command", "json")})
     if cmd in ("catalog", "pipeline", "replay"):

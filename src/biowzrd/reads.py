@@ -54,10 +54,7 @@ def records(path):
             raise ValueError(f"{path}: no FASTQ records")
 
 
-def summarize(path, mate=None):
-    """Summarize one file or synchronized mates, assuming Phred+33 encoding."""
-    total = bases = q30 = gc = called = longest = 0
-    shortest = None
+def paired_records(path, mate=None):
     streams = [records(path)]
     if mate is not None:
         if Path(path).samefile(mate):
@@ -74,6 +71,14 @@ def summarize(path, mate=None):
                 or right.endswith(b"/1")
             ):
                 raise ValueError(f"Mate IDs disagree at record {n}")
+        yield pair
+
+
+def summarize(path, mate=None):
+    """Summarize one file or synchronized mates, assuming Phred+33 encoding."""
+    total = bases = q30 = gc = called = longest = 0
+    shortest = None
+    for pair in paired_records(path, mate):
         for _, seq, quality in pair:
             total += 1
             bases += len(seq)
