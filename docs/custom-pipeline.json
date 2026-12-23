@@ -1,0 +1,4 @@
+[
+  {"command":"audit","arguments":{"table":"inputs/samples.tsv","key":"Sample","output":"metadata"}},
+  {"command":"analyze","arguments":{"counts":"inputs/counts.tsv","metadata":"inputs/samples.tsv","distances":true,"pseudocount":0.5,"output":"composition"}}
+]

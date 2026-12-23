@@ -8,6 +8,8 @@ from collections import defaultdict
 from itertools import zip_longest
 from pathlib import Path
 
+BASES = b"ACGTURYSWKMBDHVNacgturyswkmbdhvn"
+LOW_QUALITY = bytes(range(33, 63))
 PATTERN = re.compile(r"^(.+?)(?:[_.-](?:R)?([12])(?:_001)?)?\.(?:fq|fastq)(?:\.(?:gz|bz2))?$", re.I)
 
 
@@ -32,26 +34,27 @@ def records(path):
             quality = f.readline().rstrip(b"\r\n")
             if not header.startswith(b"@") or not header[1:].strip() or not sep.startswith(b"+"):
                 raise ValueError(f"{path}: invalid FASTQ header or separator at record {n}")
-            if (
-                not seq
-                or len(seq) != len(quality)
-                or not seq.isascii()
-                or not all(33 <= x <= 126 for x in seq)
-            ):
+            label, *rest = header[1:].split(maxsplit=1)
+            if header[1:2].isspace() or (sep[1:] and sep[1:] not in (label, header[1:])):
+                raise ValueError(f"{path}: inconsistent record identifiers at record {n}")
+            if rest and rest[0].startswith((b"1:", b"2:")):
+                suffix = b"/" + rest[0][:1]
+                if label.endswith((b"/1", b"/2")) and not label.endswith(suffix):
+                    raise ValueError(f"{path}: conflicting mate tags at record {n}")
+                if not label.endswith(suffix):
+                    label += suffix
+            if not seq or len(seq) != len(quality) or seq.translate(None, BASES):
                 raise ValueError(
                     f"{path}: invalid sequence or unequal sequence and quality lengths at record {n}"
                 )
             if min(quality) < 33 or max(quality) > 126:
                 raise ValueError(f"{path}: invalid quality at record {n}")
-            yield header[1:].split()[0], seq, quality
+            yield label, seq, quality
         if not n:
             raise ValueError(f"{path}: no FASTQ records")
 
 
-def summarize(path, mate=None):
-    """Summarize one file or synchronized mates, assuming Phred+33 encoding."""
-    total = bases = q30 = gc = called = longest = 0
-    shortest = None
+def paired_records(path, mate=None):
     streams = [records(path)]
     if mate is not None:
         if Path(path).samefile(mate):
@@ -68,6 +71,14 @@ def summarize(path, mate=None):
                 or right.endswith(b"/1")
             ):
                 raise ValueError(f"Mate IDs disagree at record {n}")
+        yield pair
+
+
+def summarize(path, mate=None):
+    """Summarize one file or synchronized mates, assuming Phred+33 encoding."""
+    total = bases = q30 = gc = called = longest = 0
+    shortest = None
+    for pair in paired_records(path, mate):
         for _, seq, quality in pair:
             total += 1
             bases += len(seq)
@@ -77,7 +88,7 @@ def summarize(path, mate=None):
             g = seq.count(b"G") + seq.count(b"C")
             gc += g
             called += g + seq.count(b"A") + seq.count(b"T")
-            q30 += len(quality.translate(None, bytes(range(33, 63))))
+            q30 += len(quality.translate(None, LOW_QUALITY))
     return dict(
         reads=total,
         bases=bases,

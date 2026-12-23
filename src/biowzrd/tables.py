@@ -1,6 +1,8 @@
 """Streaming delimited tables with explicit, non-overwriting output."""
 
+import bz2
 import csv
+import gzip
 import os
 import re
 import tempfile
@@ -14,21 +16,28 @@ def output(path, *, binary=False):
     if target.exists() or target.is_symlink():
         raise FileExistsError(f"{target} exists. Choose a new output path.")
     target.parent.mkdir(parents=True, exist_ok=True)
-    opts = {} if binary else {"encoding": "utf-8", "newline": ""}
     with tempfile.TemporaryDirectory(dir=target.parent) as directory:
         temp = Path(directory) / "result"
-        with temp.open("wb" if binary else "w", **opts) as fh:
+        with temp.open("wb") if binary else open_text(temp, "wt", target) as fh:
             yield fh
         # Atomic publication without replacing a competing writer's output.
         os.link(temp, target)
 
 
+def open_text(path, mode="rt", format_path=None):
+    suffix = Path(format_path or path).suffix.lower()
+    opener = {".gz": gzip.open, ".bz2": bz2.open}.get(suffix, open)
+    return opener(path, mode, encoding="utf-8-sig" if "r" in mode else "utf-8", newline="")
+
+
 def delimiter(path):
+    if Path(path).suffix.lower() in (".gz", ".bz2"):
+        path = Path(path).with_suffix("")
     return "\t" if Path(path).suffix.lower() in {".tsv", ".tab", ".txt"} else ","
 
 
 def rows(path, required=()):
-    with Path(path).open(encoding="utf-8-sig", newline="") as f:
+    with open_text(path) as f:
         header = f.readline()
         if header.startswith("version https://git-lfs.github.com/spec/"):
             raise ValueError(f"{path} is a Git LFS pointer. Download the data before reading it.")
@@ -56,6 +65,8 @@ def write_rows(path, records):
                     fh, fieldnames=list(row), delimiter=delimiter(path), lineterminator="\n"
                 )
                 writer.writeheader()
+            if len(row) != len(writer.fieldnames):
+                raise ValueError(f"Output fields changed at record {count + 1}")
             writer.writerow(row)
             count += 1
         if not count:

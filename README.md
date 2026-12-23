@@ -1,25 +1,107 @@
 # biowzrd
 
-Check sequencing files, connect them to public metadata and prepare an analysis-ready sample table from one command line.
+**Which step changed my counts?** Compare preprocessing methods on the same samples. See where reads disappeared, which features moved and whether a two-group ALDEx3 conclusion survived the choices you tested.
 
-**0.2.0rc1** · Python 3.10+ · GPL-3.0-only
+[Download the app](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc1) · [Single-file Python app](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc1/biowzrd.pyz) · [Example reports](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc1/examples.zip) · [Changes](CHANGELOG.md)
 
-## Try it in under a minute
+**0.11.0rc1** · Python 3.10+ · GPL-3.0-only
 
-Download the **biowzrd** artifact from a successful [Package and test run](https://github.com/maxwellkonnaris/biowzrd/actions/workflows/package.yml), unzip it and open a terminal in the extracted folder. GitHub may require sign-in for workflow downloads. The single-file app uses the Python standard library for its core commands.
+## Which processing step changed my counts?
+
+Open **Which step changed my counts?**, select **Demo**, then **Run tool**. Switch between relative abundance, depth, richness and raw counts. Select a step to see how much changed between tools, how much changed with settings, and how that compares with repeated runs and split samples.
+
+~~~sh
+biowzrd sensitivity --demo -o step-review
+biowzrd verify step-review
+~~~
+
+Open **step-review/report.html**. Biowzrd automatically compares method averages, individual settings and matched samples. Select a step to inspect paired changes, a sample heatmap and downloadable tables. Use an amplicon FASTQ folder (up to 5,000 seeded fragments per sample by default) or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
+
+## Benchmark preprocessing
+
+Open **More tools → Benchmark preprocessing → Synthetic example → Run tool**. Try **Count matrices** to compare up to 64 processing methods on the same samples. Choose **FASTQ folder** to measure how trimming and filtering change read properties. Native builds include NumPy. The Python version needs the analysis extra for benchmarking.
+
+~~~sh
+biowzrd benchmark --demo -o benchmark-example
+biowzrd benchmark --matrices original.tsv filtered.tsv --labels Original Filtered -o benchmark
+~~~
+
+Open **benchmark/report.html**. Inspect total yield, detection changes, composition, feature variability and paired tests. Supply a block table for repeated donors. See [benchmarking methods and examples](docs/benchmark.md).
+
+## Compare studies
+
+Choose **Compare studies** and add two or more download folders. Explore distributions, sample scatterplots and a heatmap. Select a region of the scatterplot to export those samples. Turn on **Counts PCA** only for studies with compatible feature definitions and reference builds. See [sample comparisons and RNA evidence](docs/explore.md).
+
+## Download and check a study
+
+1. Paste a public study ID or file link into **Download and check**. Try **GSE52778** for the human airway example.
+2. Select **Preview download**. Check the file count, size when available and destination.
+3. Choose **Download and check → Open report**. The files stay on your computer.
+
+Already have files? Choose **Check a folder**. To try it offline, choose **Open quality demo** and inspect library **LIB-10**.
+
+The report distinguishes file integrity, read quality, DNA mixture estimates, fingerprint checks and negative controls. Add existing VerifyBamID, GATK or Picard reports to the study folder. For a count matrix with blanks, label the [negative controls](docs/quality.md#negative-controls) in the sample sheet. Missing evidence stays visible. No sample or feature is removed.
+
+[Supported archives and file links](docs/public-studies.md) · [How to interpret quality flags](docs/quality.md)
+
+~~~sh
+python biowzrd.pyz get GSE52778 --execute -o airway
+~~~
+
+The study files are in **airway/data/**. Open **airway/quality/report.html**. Omit **--execute** to preview only.
+
+Have your own files? Import GDC STAR counts, Salmon, kallisto or RSEM tables. Review FastQC flags, compare peak coverage, or summarize genotype calls and methylation. These tools consume existing study products. They do not perform alignment, peak detection or variant calling.
+
+## Reproducible pipelines
+
+Choose from [27 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 32 external nf-core projects. It can check for updates weekly without changing saved analyses.
+
+~~~sh
+python biowzrd.pyz pipeline -o first-run
+python biowzrd.pyz replay first-run -o replay
+~~~
+
+Open **first-run/report.html**. Expect three stages and 38 files compared during replay. [Read the study design, scale sensitivity and verification guide](docs/pipelines.md).
+
+## Run the complete workbench
+
+Download an [unsigned build](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc1) for your system. Extract the ZIP and open **native/biowzrd** or **native/biowzrd.exe** in a writable folder. Select **Demo → Run tool → Open report**. The app creates **biowzrd-workspace** beside the executable. Choose **More tools** for downloads, QC and other analyses. If no native build is listed for your system, use the Python app below.
+
+The universal **biowzrd** artifact also runs from one Python file with Python 3.10 or newer.
+
+~~~sh
+python biowzrd.pyz
+~~~
+
+[Start with the walkthrough](docs/workbench.md) for installation, inputs, statistics and limitations. The standalone app includes PCA, tree and tokenizer support. Some tools require additional executables, models, databases or internet access. Use **Check installation** for a local inventory.
+
+## Other ways to start
+
+| I want to… | First step |
+| --- | --- |
+| Open data without installing software | Download [studio.html](src/biowzrd/studio.html) using **Download raw file** on GitHub. Open the saved file in a modern browser, then choose **Open data**. |
+| Process a full study | Run the [local study example](docs/analysis.md) with Python 3.10 or newer. |
+| Search public sequencing archives | Find ENA studies by title or search NCBI GEO and SRA. See [discovery examples](docs/analysis.md#discovery). |
+| Connect a script or AI client | Use the [JSON catalog, batch examples and optional MCP setup](docs/automation.md). |
+
+The standalone browser app includes an interactive example, metadata audit, a single-file FASTQ check, feature-count summaries, row filtering, charts and export. Browser inputs stay local. It accepts UTF-8 CSV, TSV, FASTQ and biowzrd report JSON up to 25 MiB, including gzip files after expansion. Use the complete workbench or CLI for paired reads, large inputs, study searches and advanced analysis.
+
+## Try the Python app
+
+Download [biowzrd.pyz](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc1/biowzrd.pyz) and open a terminal in the same folder. Core commands require Python 3.10 or newer.
 
 ~~~sh
 python biowzrd.pyz demo -o example
 ~~~
 
-On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The demo generates two tiny synthetic FASTQ files, checks every record and joins the results to a sample sheet. Open **example/merged.tsv** in a spreadsheet. Expect one run, four reads across two files, 16 bases and one matched study. Run without **-o example** to leave no files behind.
+On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The demo generates two tiny synthetic FASTQ files and a separate example count matrix. It checks every read and joins the results to a sample sheet. Open **example/merged.tsv** in a spreadsheet. Expect one run, four reads across two files, 16 bases and one matched study. Run without **-o example** to leave no files behind.
 
 ## Install the command
 
-From the extracted folder, in an active Python environment, run
+Download the wheel from [GitHub Releases](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc1) and run in an active Python environment
 
 ~~~sh
-python -m pip install biowzrd-0.2.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.11.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~
@@ -63,13 +145,19 @@ Use **biowzrd COMMAND --help** for arguments. Commands return JSON on success an
 
 | Task | Commands | Requirements |
 | --- | --- | --- |
+| Open the offline workbench | studio or the included biowzrd.html | Modern browser |
 | Try the suite and inspect dependencies | demo, doctor | Python |
+| Discover studies and runs | search, discover | Internet access |
+| Inspect local sequence, alignment, variant and interval files | inspect | Python |
+| Create and verify study reports | study, audit, fastp-report, verify | Python |
+| Combine count files, summarize diversity and compare samples | combine, counts | Python, NumPy for optional PCA |
+| Integrate with automation | schema, request, biowzrd-mcp | Python, optional MCP extra |
 | Validate reads and compare expected runs | validate, inventory, check | Python |
 | Link sample, project and run records | merge, manifest, prepare | Python |
 | Look up runs, papers, surveys and identifiers | runs, pubmed, mgnify, mgrast, kegg | Internet access |
 | Plan or verify public downloads | download, hmp | ENA or AWS CLI for HMP execution |
 | Run local quality control or k-mer counts | qc, kmers | fastp or Jellyfish |
-| Generate native profiles or single-end 16S tables | profile, counts-16s | Local tools and reference databases |
+| Generate native profiles or paired and single-end 16S tables | profile, counts-16s | Local tools and reference databases |
 | Prune trees or export an R theme | tree, theme | Biopython for trees, ggplot2 to apply theme |
 | Train a sequence tokenizer or embed table rows | tokenize, embed | Optional Python extras |
 
@@ -78,7 +166,7 @@ See the [usage and migration guide](docs/guide.md) for file formats, tool setup,
 ## Development
 
 ~~~sh
-python -m pip install -e ".[test]" build
+python -m pip install -e ".[test,analysis,mcp]" build
 python -m pytest -q
 python -m build
 ~~~

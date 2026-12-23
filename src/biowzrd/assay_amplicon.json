@@ -1,0 +1,124 @@
+[
+  {
+    "step": "primers",
+    "label": "Primer removal",
+    "tools": [
+      "cutadapt",
+      "fixed trim"
+    ],
+    "settings": "primer mismatches, unmatched reads",
+    "inspect": "primer detection and common start",
+    "compatibility": "requires known primers"
+  },
+  {
+    "step": "trimming",
+    "label": "Trimming and truncation",
+    "tools": [
+      "none",
+      "fixed",
+      "quality"
+    ],
+    "settings": "forward length, reverse length, threshold",
+    "inspect": "length and remaining overlap",
+    "compatibility": "merge requires overlap"
+  },
+  {
+    "step": "filtering",
+    "label": "Read filtering",
+    "tools": [
+      "DADA2",
+      "VSEARCH",
+      "expected errors",
+      "mean quality"
+    ],
+    "settings": "expected errors, Ns, minimum length",
+    "inspect": "per-sample losses",
+    "compatibility": "use the same paired read policy"
+  },
+  {
+    "step": "read_use",
+    "label": "Read use",
+    "tools": [
+      "merge",
+      "forward",
+      "join"
+    ],
+    "settings": "minimum overlap, mismatches",
+    "inspect": "merge success and length bias",
+    "compatibility": "merge and join require mates"
+  },
+  {
+    "step": "errors",
+    "label": "Error model",
+    "tools": [
+      "DADA2"
+    ],
+    "settings": "learning bases, randomization, run pooling",
+    "inspect": "error curves",
+    "compatibility": "DADA2 only"
+  },
+  {
+    "step": "denoising",
+    "label": "Denoising or clustering",
+    "tools": [
+      "DADA2",
+      "Deblur",
+      "UNOISE3",
+      "Swarm",
+      "VSEARCH UNOISE",
+      "VSEARCH OTU"
+    ],
+    "settings": "pooling, minimum abundance, identity",
+    "inspect": "singletons and unique features",
+    "compatibility": "compare on a harmonized feature space"
+  },
+  {
+    "step": "chimera",
+    "label": "Chimera removal",
+    "tools": [
+      "DADA2",
+      "UCHIME de novo",
+      "reference"
+    ],
+    "settings": "consensus, pooled, per sample, parent ratio",
+    "inspect": "feature and read losses",
+    "compatibility": "reference mode requires a database"
+  },
+  {
+    "step": "database",
+    "label": "Reference database",
+    "tools": [
+      "SILVA",
+      "RDP",
+      "GTDB",
+      "Greengenes2",
+      "UNITE"
+    ],
+    "settings": "release, full length versus region",
+    "inspect": "assignment by rank",
+    "compatibility": "use UNITE for ITS and compare a common rank"
+  },
+  {
+    "step": "classifier",
+    "label": "Classification",
+    "tools": [
+      "naive Bayes",
+      "IDTAXA",
+      "VSEARCH consensus"
+    ],
+    "settings": "confidence, hit count",
+    "inspect": "unassigned fraction",
+    "compatibility": "compare at genus or shared rank"
+  },
+  {
+    "step": "offtarget",
+    "label": "Off-target removal",
+    "tools": [
+      "by label",
+      "by length"
+    ],
+    "settings": "excluded categories, length window",
+    "inspect": "per-sample losses",
+    "compatibility": "labels require classification"
+  }
+]

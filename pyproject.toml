@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "biowzrd"
-version = "0.2.0rc1"
-description = "Public sequencing metadata, read integrity checks and portable microbiome analysis tools"
+version = "0.11.0rc1"
+description = "Reproducible public sequencing analysis, study imports, assay QC and ALDEx3 workflows"
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{name = "Maxwell A. Konnaris"}]
-keywords = ["bioinformatics", "FASTQ", "metadata", "microbiome"]
+keywords = ["bioinformatics", "FASTQ", "metadata", "microbiome", "RNA-seq", "GEO", "ALDEx3"]
 
 [project.urls]
 Repository = "https://github.com/maxwellkonnaris/biowzrd"
@@ -19,9 +19,13 @@ Issues = "https://github.com/maxwellkonnaris/biowzrd/issues"
 
 [project.scripts]
 biowzrd = "biowzrd.cli:main"
+biowzrd-mcp = "biowzrd.mcp_server:main"
 
 [project.optional-dependencies]
+full = ["numpy>=1.23", "biopython>=1.81", "tokenizers>=0.15,<1", "mcp>=1.12,<2", "sentence-transformers>=3"]
 tree = ["biopython>=1.81"]
+analysis = ["numpy>=1.23"]
+mcp = ["mcp>=1.12,<2"]
 ml = ["tokenizers>=0.15,<1", "biopython>=1.81"]
 embeddings = ["sentence-transformers>=3"]
 test = ["pytest>=8", "biopython>=1.81", "tokenizers>=0.15,<1", "pandas>=2", "tqdm>=4.65", "psutil>=5", "tenacity>=8"]
@@ -34,7 +38,7 @@ packages = ["src/biowzrd"]
 "microbiomecounts/run_dada2.R" = "biowzrd/resources/run_dada2.R"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/biowzrd/", "LICENSE", "README.md", "docs/", "tests/", "plotting/theme.R", "microbiomecounts/run_dada2.R", "pyproject.toml"]
+include = ["src/biowzrd/", "LICENSE", "README.md", "CITATION.cff", "CHANGELOG.md", "docs/", "tests/", "plotting/theme.R", "microbiomecounts/run_dada2.R", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "microbiomecounts/tests"]

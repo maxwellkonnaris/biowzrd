@@ -9,7 +9,7 @@ import pandas as pd
 import shlex
 from tqdm import tqdm
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src"))
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s [%(levelname)s] %(message)s",
                     handlers=[logging.StreamHandler(sys.stdout)])
@@ -417,8 +417,8 @@ def regenerate_input_with_validation(
     # Check merged outputs
     for idx, row in df.iterrows():
         biop = row["Bioproject"]
-        mp_counts_merge = output_dir / biop / f"{biop}_MetaPhlAn_counts_merged.tsv"
-        mp_abund_merge = output_dir / biop / f"{biop}_MetaPhlAn_abundances_merged.tsv"
+        mp_counts_merge = output_dir / biop / f"{biop}_MetaPhlAn_species_estimated_counts.tsv"
+        mp_abund_merge = output_dir / biop / f"{biop}_MetaPhlAn_species_percent.tsv"
         mt_merge = output_dir / biop / f"{biop}_motus_merged.tsv"
         done_mp = _check_file_valid(mp_counts_merge) and _check_file_valid(mp_abund_merge)
         done_mt = _check_file_valid(mt_merge)
@@ -432,7 +432,7 @@ def regenerate_input_with_validation(
     for idx, row in df.iterrows():
         biop, acc = row["Bioproject"], row["RunAccession"]
         if df.at[idx, "MetaPhlAn"] == "0":
-            tasks.append((idx, output_dir / biop / f"{acc}_MetaPhlAn_counts.txt", "MetaPhlAn"))
+            tasks.append((idx, output_dir / biop / f"{acc}_MetaPhlAn_estimated_counts.txt", "MetaPhlAn"))
             tasks.append((idx, output_dir / biop / f"{acc}_profiled.tsv", "MetaPhlAn"))
         if df.at[idx, "Motus"] == "0":
             tasks.append((idx, output_dir / biop / f"{acc}_motus.out", "Motus"))
@@ -600,68 +600,49 @@ def update_checkpoint(
             # Release the lock
             fcntl.flock(lk, fcntl.LOCK_UN)
 
-def convert_metaphlan_to_counts(
-    profile: Path,
-    output: Path
-) -> bool:
-    """
-    Convert a MetaPhlAn profile (with commented header lines) into a simple
-    clade→relative_abundance→read count TSV.
+def rank_profile(profile, rank="s"):
+    """Read only one terminal rank, retaining any explicit unclassified fraction."""
+    prefix = rank + "__"
+    values = {}
+    total = None
+    abundance_column = 2
+    with Path(profile).open() as stream:
+        for line in stream:
+            if line.startswith("#clade_name"):
+                headers = line.strip().split("\t")
+                if "relative_abundance" in headers:
+                    abundance_column = headers.index("relative_abundance")
+            if "reads processed" in line.lower() and line.startswith("#"):
+                total = int(line.lstrip("#").split()[0])
+            if line.startswith("#") or not line.strip():
+                continue
+            fields = line.rstrip().split("\t")
+            name = fields[0]
+            if not name.replace(";", "|").split("|")[-1].startswith(prefix) and name.upper() != "UNCLASSIFIED":
+                continue
+            value = float(fields[abundance_column])
+            if name in values or not 0 <= value <= 100:
+                raise ValueError("Duplicate clade or invalid percentage")
+            values[name] = value
+    if not values or sum(values.values()) > 100.1:
+        raise ValueError("No matching rank or inconsistent relative abundances")
+    return total, values
 
-    - Skips all lines starting with '#'
-    - Expects columns: clade_name, NCBI_tax_id, relative_abundance, [additional_species]
-    - Uses relative_abundance (3rd field) and total mapped reads from the log.
 
-    Returns True on success (and writes `output`), False on any error.
-    """
-    # 1) parse total reads from the log
-    mapped = None
-    with profile.open() as f:
-        for line in f:
-            if "reads processed" in line.lower():
-                try:
-                    # e.g. "#5420638 reads processed"
-                    mapped = float(line.strip().lstrip("#").split()[0])
-                except ValueError:
-                    logger.error(f"Could not parse reads from {profile}: {line.strip()}")
-                    return False
-                break
-    if mapped is None:
-        logger.error(f"Total reads not found in {profile}")
-        return False
-
-    # 2) open profile, skip comments, parse data lines
+def convert_metaphlan_to_counts(profile, output, rank="s"):
     try:
-        with profile.open() as inf, output.open("w") as outf:
-            outf.write("#clade\tabundance\treads\n")
-            for line in inf:
-                if line.startswith("#"):
-                    continue
-                fields = line.strip().split("\t")
-                if len(fields) < 3:
-                    logger.warning(f"Skipping malformed line in {profile}: {line.strip()}")
-                    continue
-                clade     = fields[0]
-                abundance = float(fields[2])  # third column
-                reads     = mapped * abundance / 100.0
-                outf.write(f"{clade}\t{abundance:.6f}\t{reads:.2f}\n")
-        logger.debug(f"Converted MetaPhlAn profile → counts at {output}")
+        total, values = rank_profile(profile, rank)
+        if not total or total < 0:
+            raise ValueError("Missing reads processed")
+        with output.open("w") as stream:
+            stream.write("#clade\tabundance\testimated_counts\n")
+            for clade, abundance in values.items():
+                stream.write(f"{clade}\t{abundance}\t{total * abundance / 100.0}\n")
         return True
-
-    except Exception as e:
-        logger.error(f"Error converting {profile} to counts: {e}")
+    except (OSError, ValueError, IndexError) as exc:
+        logger.error("Cannot estimate counts for %s: %s", profile, exc)
         return False
 
-import urllib.request
-
-
-from pathlib import Path
-import sys
-import shutil
-import urllib.request
-import pandas as pd
-
-# assumes logger, run_command, and OUTPUT_BASE are defined in your module
 
 def merge_profiles(biop: str, tool: str):
     """Merge MetaPhlAn or mOTUs profiles for a bioproject, plus GTDB‐mapped proportions and counts."""
@@ -675,14 +656,6 @@ def merge_profiles(biop: str, tool: str):
                 if i >= n:
                     break
                 logger.info("  " + L.rstrip())
-
-    # locate MetaPhlAn utils
-    try:
-        import metaphlan
-        utils_dir = Path(metaphlan.__file__).parent / "utils"
-    except ImportError:
-        logger.error("Cannot import MetaPhlAn; skipping merge step.")
-        return
 
     # 0) mOTUs branch
     if tool != "metaphlan":
@@ -703,115 +676,25 @@ def merge_profiles(biop: str, tool: str):
         logger.debug("No MetaPhlAn profiled.tsv files found; skipping.")
         return
 
-    # 2) merge relative‐abundance (proportions)
-    prop_out = odir / f"{biop}_MetaPhlAn_proportions.tsv"
-    prop_series = []
-    for p in profiled:
-        sample = p.stem.replace("_profiled", "")
-        with open(p) as fh:
-            for line in fh:
-                if line.startswith("#") and "relative_abundance" in line:
-                    cols = line.lstrip("#").strip().split("\t")
-                    break
-            else:
-                raise RuntimeError(f"No header with 'relative_abundance' in {p}")
-        df = pd.read_csv(
-            p,
-            sep="\t",
-            comment="#",
-            names=cols,
-            header=None,
-            index_col=cols[0]
-        )
-        prop_series.append(df["relative_abundance"].rename(sample))
-    pd.concat(prop_series, axis=1).fillna(0).to_csv(prop_out, sep="\t")
-    _log_head(prop_out)
+    for gtdb in (False, True):
+        proportions, estimates = {}, {}
+        for p in profiled:
+            sample = p.stem.removesuffix("_profiled")
+            total, values = rank_profile(p)
+            if not total:
+                raise ValueError(f"Missing read total in {p}")
+            if gtdb:
+                out = odir / f"{p.stem}_gtdb.tsv"
+                subprocess.run([python_exec, "-m", "metaphlan.utils.sgb_to_gtdb_profile",
+                                "-i", str(p), "-o", str(out)], check=True)
+                _, values = rank_profile(out)
+            proportions[sample] = pd.Series(values)
+            estimates[sample] = proportions[sample] * total / 100
+        suffix = "_gtdb" if gtdb else ""
+        for key, data in (("percent", proportions), ("estimated_counts", estimates)):
+            path = odir / f"{biop}_MetaPhlAn_species_{key}{suffix}.tsv"
+            pd.DataFrame(data).fillna(0).to_csv(path, sep="\t", index_label="feature")
 
-    # 3) GTDB‐mapped proportions
-    gtdb_files = []
-    for p in profiled:
-        out_g = odir / f"{p.stem}_gtdb.tsv"
-        cmd   = f"{python_exec} -m metaphlan.utils.sgb_to_gtdb_profile -i '{p}' -o '{out_g}'"
-        run_command(cmd, f"Converting {p.name} → GTDB")
-        gtdb_files.append(out_g)
-
-    if gtdb_files:
-        gtdb_out = odir / f"{biop}_MetaPhlAn_proportions_gtdb.tsv"
-        gtdb_series = []
-        for p in gtdb_files:
-            sample = Path(p).stem.replace("_profiled_gtdb", "")
-            with open(p) as fh:
-                for line in fh:
-                    if line.startswith("#") and "relative_abundance" in line:
-                        cols = line.lstrip("#").strip().split("\t")
-                        break
-            df = pd.read_csv(
-                p,
-                sep="\t",
-                comment="#",
-                names=cols,
-                header=None,
-                index_col=cols[0]
-            )
-            gtdb_series.append(df["relative_abundance"].rename(sample))
-        pd.concat(gtdb_series, axis=1).fillna(0).to_csv(gtdb_out, sep="\t")
-        _log_head(gtdb_out)
-
-    # 4) merge raw counts
-    count_files = sorted(odir.glob("*_MetaPhlAn_counts.txt"))
-    if count_files:
-        count_out = odir / f"{biop}_MetaPhlAn_merged_counts.tsv"
-        count_series = []
-        for c in count_files:
-            sample = c.stem.replace("_MetaPhlAn_counts", "")
-            df = (
-                pd.read_csv(
-                    c,
-                    sep="\t",
-                    comment="#",
-                    header=None,
-                    names=["clade","abundance","reads"],
-                )
-                .set_index("clade")
-            )
-            count_series.append(df["reads"].rename(sample))
-        pd.concat(count_series, axis=1).fillna(0).astype(int).to_csv(count_out, sep="\t")
-        _log_head(count_out)
-
-        # 5) GTDB‐mapped counts
-        gtdb_counts = []
-        for c in count_files:
-            out_c = odir / f"{c.stem}_counts_gtdb.tsv"
-            cmd   = f"{python_exec} -m metaphlan.utils.sgb_to_gtdb_profile -i '{c}' -o '{out_c}'"
-            run_command(cmd, f"Converting {c.name} counts → GTDB")
-            gtdb_counts.append(out_c)
-
-        if gtdb_counts:
-            gtdb_count_out = odir / f"{biop}_MetaPhlAn_merged_counts_gtdb.tsv"
-            gtdb_count_series = []
-            for gc in gtdb_counts:
-                sample = Path(gc).stem.replace("_counts_gtdb", "")
-                # parse header for columns
-                with open(gc) as fh:
-                    for line in fh:
-                        if line.startswith("#"):
-                            cols = line.lstrip("#").strip().split("\t")
-                            break
-                df = pd.read_csv(
-                    gc,
-                    sep="\t",
-                    comment="#",
-                    names=cols,
-                    header=None,
-                    index_col=cols[0]
-                )
-                # pick reads if present, else last column
-                col = "reads" if "reads" in df.columns else df.columns[-1]
-                gtdb_count_series.append(df[col].rename(sample))
-            pd.concat(gtdb_count_series, axis=1).fillna(0).astype(int).to_csv(gtdb_count_out, sep="\t")
-            _log_head(gtdb_count_out)
-    else:
-        logger.debug("No MetaPhlAn counts files found.")
 
 def final_validation_and_merge(input_file: Path, delim: str):
     """Run final validation and merge MetaPhlAn and mOTUs profiles."""
@@ -852,47 +735,23 @@ def process_sample(
     
     input_file = Path(os.environ["INPUT_FILE"])
     delim = os.environ["DELIM"]
-    extra_mp_args = "--read_min_len 30"
-
-    # -------------------------------------------------------------------
-    # MetaPhlAn
-    # -------------------------------------------------------------------
+    mates = [fq1] if fq2 in ("", "MISSING", "0", None) else [fq1, fq2]
+    if any("," in path for path in mates):
+        raise ValueError("Comma in FASTQ path")
     if mode in ("both", "metaphlan") and mp_flag != "1":
         start = perf_counter()
-        mp_out        = outdir / f"{acc}_profiled.tsv"
-        mp_counts     = outdir / f"{acc}_MetaPhlAn_counts.txt"
-        mp_bowtie2out = outdir / f"{acc}_bowtie2out.txt"
-    
-        # decide whether to reuse an existing bowtie2out
-        use_bowtie2out = mp_bowtie2out.exists() and mp_bowtie2out.stat().st_size > 1000
-    
-        if use_bowtie2out:
-            cmd = (
-                f"metaphlan {mp_bowtie2out} "
-                f"--input_type bowtie2out "
-                f"--nproc {metaphlan_threads} "
-                f"--bowtie2db {os.environ['METAPHLAN_DB']} "
-                f"--unclassified_estimation "
-                f"{extra_mp_args} " 
-                f"-o {mp_out}"
-            )
-        else:
-            cmd = (
-                f"metaphlan {fq1} "
-                f"--input_type fastq "
-                f"--nproc {metaphlan_threads} "
-                f"--bowtie2db {os.environ['METAPHLAN_DB']} "
-                f"--bowtie2out {mp_bowtie2out} "
-                f"--unclassified_estimation "
-                f"{extra_mp_args} " 
-                f"-o {mp_out}"
-            )
-    
+        mp_out = outdir / f"{acc}_profiled.tsv"
+        mp_counts = outdir / f"{acc}_MetaPhlAn_estimated_counts.txt"
+        mp_bowtie2out = outdir / f"{acc}_paired{len(mates)}_bowtie2out.txt"
+        cmd = ["metaphlan", ",".join(mates), "--input_type", "fastq",
+               "--nproc", str(metaphlan_threads), "--bowtie2db", os.environ["METAPHLAN_DB"],
+               "--bowtie2out", str(mp_bowtie2out), "--unclassified_estimation",
+               "--read_min_len", "30", "-o", str(mp_out)]
         logger.info(f"{acc}: MetaPhlAn → start")
         try:
             result = subprocess.run(
                 cmd,
-                shell=True,
+                shell=False,
                 check=True,
                 text=True,
                 stdout=subprocess.PIPE,
@@ -927,17 +786,11 @@ def process_sample(
     if mode in ("both", "motus") and mt_flag != "1":
         start = perf_counter()
         mt_out = outdir / f"{acc}_motus.out"
-        cmd = (
-            f"motus profile -s '{fq1}' "
-            f"-c "
-            f"-t {motus_threads} "
-            f"-o '{mt_out}' "
-            f"-A "
-        )
-    
+        pair = ["-f", fq1, "-r", fq2] if len(mates)==2 else ["-s", fq1]
+        cmd = ["motus", "profile", *pair, "-c", "-t", str(motus_threads), "-o", str(mt_out), "-A"]
         logger.info(f"{acc}: mOTUs → start")
         try:
-            subprocess.run(cmd, shell=True, check=True, text=True,
+            subprocess.run(cmd, shell=False, check=True, text=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if not mt_out.exists() or mt_out.stat().st_size < 100:
                 raise RuntimeError("mOTUs output missing/too small")

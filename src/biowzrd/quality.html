@@ -1,0 +1,1060 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:"
+    />
+    <title>Study quality · biowzrd</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f3f6f8;
+        color: #162f40;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        --thin: #dee6ec;
+        --teal: #05786e;
+        --mute: #526a7a;
+      }
+      header {
+        background: #122e40;
+        color: white;
+      }
+      header > div,
+      main {
+        width: min(1440px, 94%);
+        margin: auto;
+      }
+      header > div,
+      .flex,
+      nav,
+      .tools {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header > div,
+      .flex {
+        justify-content: space-between;
+      }
+      header > div {
+        padding: 15px 0;
+        color: #cbdae4;
+        font-size: 13px;
+      }
+      header strong {
+        color: white;
+        font-size: 21px;
+        letter-spacing: -0.8px;
+      }
+      header strong i {
+        font-style: normal;
+        color: #6fe4c9;
+        margin-right: 6px;
+      }
+      main {
+        padding: 26px 0 46px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 32px;
+        letter-spacing: -1px;
+      }
+      h2 {
+        font-size: 18px;
+      }
+      h3 {
+        font-size: 15px;
+      }
+      small,
+      p {
+        color: var(--mute);
+      }
+      small {
+        font-size: 12px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        background: white;
+        border: 1px solid #cad8e0;
+        border-radius: 8px;
+        padding: 8px 12px;
+        max-width: 100%;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button:hover,
+      button:focus-visible {
+        border-color: var(--teal);
+        color: #00665d;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: auto;
+      }
+      button {
+        font-weight: 600;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #79d4c5;
+      }
+      #stats {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 12px;
+        margin: 20px 0;
+      }
+      .card,
+      #stats button {
+        background: white;
+        border: 1px solid var(--thin);
+        border-radius: 13px;
+        box-shadow: 0 2px 4px #162f4004;
+      }
+      #stats button {
+        text-align: left;
+        padding: 15px 18px;
+      }
+      #stats button:hover {
+        border-color: var(--teal);
+      }
+      #stats span,
+      #stats small {
+        display: block;
+        font-size: 12px;
+        color: var(--mute);
+        font-weight: 500;
+      }
+      #stats b {
+        font-size: 26px;
+        letter-spacing: -0.7px;
+        font-variant-numeric: tabular-nums;
+      }
+      .card {
+        padding: 20px;
+        margin: 14px 0;
+        min-width: 0;
+      }
+      #chart {
+        display: flex;
+        gap: 9px;
+        overflow-x: auto;
+        height: 192px;
+        margin: 12px 0 4px;
+        padding: 3px 4px;
+      }
+      .bar {
+        flex: 1;
+        min-width: 62px;
+        max-width: 160px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        background: none;
+        border: 0;
+        padding: 0 2px;
+        gap: 4px;
+        justify-content: flex-end;
+        font-size: 12px;
+      }
+      .bar b {
+        font-weight: 600;
+      }
+      .bar i {
+        width: 70%;
+        max-width: 82px;
+        background: #2c9387;
+        border-radius: 5px 5px 0 0;
+        min-height: 2px;
+      }
+      .bar span {
+        white-space: nowrap;
+        max-width: 100%;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      .bar:hover {
+        background: #eaf4f3;
+      }
+      .badge {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 650;
+        padding: 4px 10px;
+        border-radius: 20px;
+        white-space: nowrap;
+        background: #e9f0f6;
+        color: #405e76;
+      }
+      .bad {
+        color: #a22c39;
+        background: #ffe6e9;
+      }
+      .warn {
+        color: #89410e;
+        background: #fff0d9;
+      }
+      .good {
+        color: #00655a;
+        background: #ddf4ed;
+      }
+      #status {
+        font-size: 15px;
+        padding: 8px 17px;
+      }
+      nav {
+        gap: 5px;
+        border-bottom: 1px solid #cfdae0;
+        margin-top: 19px;
+      }
+      nav button {
+        border-radius: 0;
+        background: transparent;
+        border: 0;
+        padding: 10px;
+        border-bottom: 3px solid transparent;
+        color: var(--mute);
+      }
+      nav button[aria-pressed="true"] {
+        color: var(--teal);
+        border-color: var(--teal);
+      }
+      .tools {
+        margin: 14px 0;
+        gap: 8px;
+      }
+      #query {
+        width: 290px;
+      }
+      .tools small {
+        margin-left: auto;
+      }
+      .scroll {
+        overflow: auto;
+        max-height: 570px;
+        border: 1px solid var(--thin);
+        border-radius: 10px;
+      }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        text-align: left;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        padding: 10px 13px;
+        border-bottom: 1px solid #e8edf0;
+        vertical-align: middle;
+      }
+      td {
+        max-width: 390px;
+        min-width: 84px;
+        overflow-wrap: anywhere;
+      }
+      th {
+        background: #eef3f6;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        white-space: nowrap;
+      }
+      th button,
+      .link {
+        font-size: 13px;
+        background: transparent;
+        border: 0;
+        padding: 0;
+      }
+      .link {
+        color: var(--teal);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        overflow-wrap: anywhere;
+        text-align: left;
+      }
+      td:first-child {
+        position: sticky;
+        left: 0;
+        background: white;
+        z-index: 1;
+        min-width: 115px;
+      }
+      th:first-child {
+        left: 0;
+        z-index: 3;
+      }
+      td.numeric {
+        text-align: right;
+        white-space: nowrap;
+      }
+      td.long {
+        min-width: 200px;
+      }
+      tr:hover td {
+        background: #f5faf9;
+      }
+      .line {
+        height: 4px;
+        background: #dcebe9;
+        border-radius: 2px;
+        overflow: hidden;
+        margin-top: 4px;
+      }
+      .line div {
+        height: 100%;
+        background: #24998b;
+      }
+      #page {
+        margin-top: 12px;
+      }
+      #page small {
+        margin-right: auto;
+      }
+      .meta {
+        font-size: 12px;
+        color: var(--mute);
+        margin-top: 15px;
+        overflow-wrap: anywhere;
+      }
+      details {
+        margin-top: 14px;
+      }
+      summary {
+        font-weight: 650;
+        cursor: pointer;
+      }
+      li {
+        margin: 8px 0;
+      }
+      dialog {
+        width: min(710px, 95%);
+        max-height: 90vh;
+        border: 1px solid var(--thin);
+        border-radius: 15px;
+        color: inherit;
+        padding: 22px;
+      }
+      dialog::backdrop {
+        background: #102c3ec0;
+      }
+      dialog h2,
+      dialog p {
+        overflow-wrap: anywhere;
+      }
+      dialog h3 {
+        margin: 16px 0 6px;
+      }
+      dialog .scroll {
+        max-height: 310px;
+      }
+      #detail .item {
+        margin: 8px 0;
+        background: #f5f8f9;
+        padding: 10px;
+        border-radius: 9px;
+      }
+      #detail svg {
+        width: 100%;
+        height: auto;
+      }
+      #note {
+        margin-bottom: 10px;
+      }
+      @media (max-width: 825px) {
+        #stats {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        #stats button:last-child {
+          grid-column: span 2;
+        }
+        .card {
+          padding: 13px;
+        }
+        #stats b {
+          font-size: 22px;
+        }
+        #stats button {
+          padding: 12px;
+        }
+        h1 {
+          font-size: 26px;
+        }
+        main {
+          padding-top: 15px;
+        }
+        nav {
+          gap: 0;
+        }
+        nav button {
+          padding: 8px;
+        }
+        .tools small {
+          margin: 0;
+        }
+        .bar {
+          min-width: 52px;
+        }
+        #chart {
+          height: 172px;
+        }
+        td {
+          padding: 9px;
+        }
+      }
+      @media print {
+        header,
+        nav,
+        .tools,
+        #page,
+        .link + button {
+          display: none;
+        }
+        .scroll,
+        #chart {
+          max-height: none;
+          overflow: visible;
+        }
+        main {
+          width: 100%;
+        }
+        .card {
+          break-inside: avoid;
+        }
+        * {
+          print-color-adjust: exact;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <strong><i>∿</i> biowzrd</strong><span id="stamp"></span>
+      </div>
+    </header>
+    <main>
+      <div class="flex">
+        <div>
+          <h1 id="title">Study quality</h1>
+          <p id="context"></p>
+        </div>
+        <span id="status"></span>
+      </div>
+      <section id="receipt" class="card" hidden></section>
+      <div id="stats"></div>
+      <p id="coverage"></p>
+      <!--EXPLORER-->
+      <div id="plot" class="card">
+        <div class="flex">
+          <h2>Compare samples</h2>
+          <div class="tools" style="margin: 0">
+            <select aria-label="Comparison group" id="group"></select
+            ><select aria-label="Metric" id="metric"></select>
+          </div>
+        </div>
+        <div id="chart"></div>
+        <p id="description"></p>
+      </div>
+      <nav aria-label="Report sections" id="tabs"></nav>
+      <section class="card">
+        <div class="tools" style="margin-top: 0">
+          <input
+            type="search"
+            id="query"
+            placeholder="Search this table"
+            aria-label="Search this table"
+          /><select id="filter" aria-label="Filter rows"></select
+          ><small id="scope"></small><button id="export">Export view</button>
+        </div>
+        <p id="note"></p>
+        <div class="scroll" id="table"></div>
+        <div id="page" class="flex">
+          <small id="counter"></small><button id="prev">Previous</button><button id="next">Next</button>
+        </div>
+      </section>
+      <details class="card" id="methods">
+        <summary>How to interpret this report</summary>
+        <ul id="notes"></ul>
+        <div id="settings"></div>
+      </details>
+      <p class="meta">
+        This report works offline. Full tables are beside report.html. Review sample and file labels before
+        sharing.
+      </p>
+    </main>
+    <dialog id="drawer">
+      <div class="flex">
+        <h2 id="sampleName"></h2>
+        <button id="close">Close</button>
+      </div>
+      <div id="detail"></div>
+    </dialog>
+    <script>
+      // prettier-ignore
+      const report=/*REPORT*/null;
+      const $ = (id) => document.getElementById(id),
+        summary = report.summary,
+        settings = report.settings,
+        comparing = report.kind === "compare";
+      document.title = report.title + " · biowzrd";
+      if (comparing) {
+        $("title").textContent = "Compare studies";
+        $("stats").style.display = "none";
+        $("plot").style.display = "none";
+      }
+      function el(tag, text, cls) {
+        const n = document.createElement(tag);
+        if (text !== undefined) n.textContent = text;
+        if (cls) n.className = cls;
+        return n;
+      }
+      function btn(label, fn, cls) {
+        const b = el("button", label, cls);
+        b.onclick = fn;
+        return b;
+      }
+      const sections = new Map(report.sections.map((s) => [s.name, s])),
+        rows = (k) => sections.get(k)?.rows || [],
+        samples = rows("samples");
+      const note = {
+        studies: "Source quality reports were verified before combining samples. Repeated sample names in separate studies represent distinct rows.",
+        loadings: "Weights for the displayed components. PC directions are descriptive and depend on the input cohort.",
+        rna: "STAR junction rows, splice events and assignment totals are distinct measurements. RSeQC same means R1 or single reads agree with transcript orientation. No protocol is selected automatically.",
+        read_distributions: "Observed reads per bin by mate. Read GC and mean Phred are rounded to the nearest integer. Length is exact. Reads without any A/C/G/T are omitted from GC.",
+        archive_fields: "Public study and file annotations. Full source records are in archive.json. Linked records may not cover all archive holdings.",
+        downloads: "Downloaded files are present locally. Listed and linked files remain at the source. Planned GEO URLs have not been checked. See the Files tab for generated outputs and local digests.",
+        runs: "All run fields returned by ENA, including linked sample attributes when available. Use runs.tsv for the full width.",
+        annotations: "Source labels joined by exact ID. Repeated fields retain their order. Full values are in annotations.tsv.",
+        fingerprints: "Picard comparisons with original group labels and log odds. Check expected relationships and coverage before inferring a sample swap.",
+        controls: "Nonempty negative controls and specimens with counts, by batch. Only matched batches enter the comparison.",
+        blanks: "Features detected in negative controls. Compare detection rates and denominators within each batch. A shared feature can have several explanations.",
+        design: "Sample sheet counts for each batch and group, including empty cells.",
+        similarity:
+          "Hellinger distance ranges from 0 (same composition) to 1 (disjoint support). This is not an identity test.",
+        findings: "Review the evidence and suggested checks. No samples were removed.",
+        samples:
+          "Select a sample for its measurements, source files and cycle profiles. A dash means no value.",
+        files:
+          "Matched means the file agrees with the recorded digest. Recorded and unlisted files have no comparison digest.",
+        baselines:
+          "Comparisons use the median and median absolute deviation within each group. Small or constant groups are left unscored.",
+        cycles: "First 10,000 reads per file, up to cycle 300. Overall read metrics use all reads.",
+        modules: "Module flags are reported by FastQC. Interpret them in the context of the assay.",
+        evidence: "Each measurement retains its source. MultiQC numeric columns keep the original units.",
+      };
+      const percent = new Set([
+        "annotated_fraction", "noncanonical_fraction", "strand_same", "strand_opposite", "strand_undetermined",
+        "same_among_determined", "star_first_share", "A", "C", "G", "T",
+        ...["r1","r2","se"].flatMap(k=>["gc","q30","q30_first10","q30_last10"].map(x=>k+"_"+x)),
+        "q30",
+        "q20",
+        "freemix",
+        "gatk_contamination",
+        "negative_prevalence",
+        "sample_prevalence",
+        "breadth_1x",
+        "breadth_10x",
+        "breadth_20x",
+        "breadth_30x",
+        "gc",
+        "retention",
+        "after_q30",
+        "ambiguous",
+        "assignment",
+        "unique_mapping",
+        "too_short",
+        "multi_mapping",
+        "zero_fraction",
+        "top_share",
+      ]);
+      const labels = {
+        q30: "Q30",
+        q20: "Q20",
+        freemix: "VerifyBamID FREEMIX",
+        gatk_contamination: "GATK contamination",
+        gatk_error: "GATK error (fraction)",
+        expected_errors_per_mb: "Expected errors per million bases",
+        read_n50: "Read N50",
+        controls: "Negative controls",
+        blanks: "Blank prevalence",
+        gc: "GC",
+        library_size: "Library size",
+        detected: "Detected features",
+        fastqc_warn: "FastQC warnings",
+        fastqc_fail: "FastQC failures",
+        after_q30: "Q30 after filtering",
+        bytes: "Bytes",
+        sha256: "SHA-256",
+        reads: "Reads",
+        rna:"Splicing & strand",
+        read_distributions:"Read distributions",
+        strand_same:"R1 / single same strand", strand_opposite:"R1 / single opposite strand",
+        star_first_share:"STAR first-strand count share",
+        annotated_fraction:"Annotated junctions (%)", noncanonical_fraction:"Noncanonical junctions (%)",
+        archive_fields: "Study metadata",
+        downloads: "Archive files",
+        annotations: "Sample metadata",
+        runs: "Run metadata",
+        baselines: "Group comparisons",
+        cycles: "Read cycles",
+      };
+      const label = (k) =>
+          Object.hasOwn(labels, k)
+            ? labels[k]
+            : k.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()),
+        fmt = (x) => Math.abs(x) > 0 && Math.abs(x) < 0.001
+          ? Number(x).toPrecision(3)
+          : Number(x).toLocaleString("en-US", { maximumFractionDigits: 3 }),
+        val = (k, x) =>
+          x === "" || x == null ? "—" : percent.has(k) ? fmt(100 * Number(x)) + "%" : fmt(x);
+      const tone = (x) =>
+        ["Blocker", "Blocked", "Mismatch", "Missing"].includes(x)
+          ? "bad"
+          : ["Review", "WARN", "FAIL"].includes(x)
+            ? "warn"
+            : ["Matched", "PASS", "No flags", "Evaluated"].includes(x)
+              ? "good"
+              : "";
+      const badge = (x) => el("span", x, "badge " + tone(x));
+      if (summary.provider) {
+        const box = $("receipt");
+        box.hidden = false;
+        box.append(el("h2", summary.provider + " · " + summary.source),
+          el("p", summary.downloaded + " downloaded · " + summary.listed + " listed or planned · " +
+            summary.linked + " additional links · " + summary.annotated + " annotated IDs"),
+          el("p", rows("downloads").filter(r => r.status === "Downloaded").slice(0, 6)
+            .map(r => r.file + " (" + r.content + ")").join(" · ") || "No bulk files downloaded."),
+          btn("Inspect archive files", () => {openTab("downloads"); $("tabs").scrollIntoView();}, "link"));
+        if (summary.metadata_only) $("title").textContent = "Metadata inventory";
+        if (summary.annotated > summary.measured_samples && !summary.metadata_only)
+          box.append(el("p","Some source IDs have no matching measurements. Check Sample metadata for details."));
+        for (const warning of summary.metadata_warnings) box.append(el("p", warning, "warn"));
+      }
+      $("stamp").textContent = "v" + report.version + "  ·  " + new Date(report.created).toLocaleString();
+      $("context").textContent =
+        comparing ? summary.studies + " studies · " + fmt(summary.samples) + " sample rows" : (settings.demo ? "Synthetic example · " : "") +
+        "Manifest: " +
+        settings.manifest +
+        "  ·  " +
+        (settings.group ? "Grouped by " + settings.group : "All samples together");
+      $("status").replaceWith(Object.assign(badge(summary.status || (summary.blockers ? "Blocked" : summary.reviews ? "Review" : "Compared")), { id: "status" }));
+      const size = (n) => {
+        let i = 0;
+        while (n >= 1024 && i < 4) {
+          n /= 1024;
+          i++;
+        }
+        return fmt(n) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][i];
+      };
+      for (const [name, n, extra, where] of [
+        ["Files on disk", summary.files, size(summary.bytes), "files"],
+        ["Matched digests", summary.matched, fmt(summary.unverified) + " without reference", "files"],
+        [
+          "Samples",
+          summary.samples,
+          summary.reads ? fmt(summary.reads) + " reads" : "No raw reads measured",
+          "samples",
+        ],
+        [
+          "Blockers",
+          summary.blockers,
+          summary.missing + " missing · " + summary.mismatched + " mismatched",
+          "findings",
+        ],
+        ["Review flags", summary.reviews, "Inspect evidence", "findings"],
+      ]) {
+        const b = btn("", () => {
+          openTab(where);
+          if (n && where === "findings") {
+            $("filter").value = name === "Blockers" ? "Blocker" : "Review";
+            render();
+          }
+          $("tabs").scrollIntoView({ block: "start" });
+        });
+        b.append(el("span", name), el("b", fmt(n)), el("small", extra));
+        if (n && where === "findings")
+          b.querySelector("b").style.color = name === "Blockers" ? "#ad3044" : "#a5520d";
+        $("stats").append(b);
+      }
+      $("coverage").textContent =
+        fmt(summary.measured_samples) +
+        " samples measured. Metric comparisons: " +
+        fmt(summary.evaluated) +
+        " evaluated · " +
+        fmt(summary.small_groups) +
+        " too small · " +
+        fmt(summary.zero_mad) +
+        " with zero MAD. " +
+        (summary.mixture_samples ? "Samples with DNA mixture estimates · " + summary.mixture_samples + ". " : "DNA mixture not assessed. ") +
+        (summary.fingerprint_pairs ? "Fingerprint comparisons · " + fmt(summary.fingerprint_pairs) + ". " : "Identity not assessed. ") +
+        (summary.control_batches ? "Batches with negative controls compared · " + summary.control_batches + ". " : "Negative controls not assessed. ") +
+        (summary.matched === 0 ? "No files matched a reference digest." : "");
+      for (const k of ["freemix", "gatk_contamination"]) {
+        const peak = summary[k + "_max"], limit = settings["max_" + k];
+        if (peak != null)
+          $("coverage").append(" Highest " + label(k) + " " + val(k, peak) +
+            (limit == null ? " (no limit set)." : " (limit " + val(k, limit) + ")."));
+      }
+      if (!comparing && !summary.metadata_only) $("coverage").append(" Samples with splice evidence · " + summary.splice_samples + ". RSeQC orientation · " + summary.strand_samples + ". STAR strand counts · " + summary.strand_counts + ".");
+      if (summary.metadata_only) $("coverage").textContent = "Metadata inventory only. Read and sample quality have not been assessed.";
+      if (comparing) $("coverage").textContent = summary.blockers + " blockers · " + summary.reviews + " review flags across the input reports. " + report.notes[0];
+      showExplorer(report, label, val);
+      for (const n of report.notes) $("notes").append(el("li", n));
+      for (const [k, v] of Object.entries(settings))
+        if (v != null) $("settings").append(el("p", label(k) + " · " + v, "meta"));
+      const bySample = new Map(samples.map((r) => [r.sample, r]));
+      function detail(sample) {
+        $("sampleName").textContent = sample;
+        const d = $("detail");
+        d.replaceChildren();
+        const record = bySample.get(sample);
+        const meta = rows("annotations").find(r=>r.sample===sample);
+        if (meta) {
+          const box = el("details");
+          box.append(el("summary", "Sample metadata · "+(meta.measurements||"Preview")));
+          for (const [k,v] of Object.entries(meta)) {
+            if (v && k.startsWith("field.")) {
+              const p = el("p");p.append(el("strong",k.slice(6)+" · "),document.createTextNode(v));box.append(p);
+            }
+          }
+          d.append(box);
+        }
+        if (record) d.append(el("p", record.status + " · " + (record.group || "No group")));
+        for (const f of rows("findings").filter((x) => x.sample === sample)) {
+          const box = el("div", undefined, "item");
+          box.append(
+            badge(f.severity),
+            el("strong", " " + f.check),
+            el("p", f.observed),
+            el("p", f.action),
+          );
+          d.append(box);
+        }
+        const dist = rows("read_distributions").filter(r=>r.sample===sample);
+        if(dist.length && sections.get("read_distributions").total===rows("read_distributions").length) {
+          d.append(el("h3","Read distributions"));
+          const select = el("select"), panel = el("div");
+          for (const name of new Set(dist.map(r=>r.measure))) select.add(new Option(name,name));
+          select.onchange=()=>{
+            panel.replaceChildren();
+            const subset=dist.filter(r=>r.measure===select.value);
+            const lo=Math.min(...subset.map(r=>+r.bin)),hi=Math.max(...subset.map(r=>+r.bin));
+            const width=Math.max(1,Math.ceil((hi-lo+1)/64));
+            for (const mate of new Set(subset.map(r=>r.mate))) {
+              const counts=Array(Math.floor((hi-lo)/width)+1).fill(0);
+              for(const row of subset.filter(r=>r.mate===mate)) counts[Math.floor((+row.bin-lo)/width)]+=+row.reads;
+              const bars=el("div");bars.style.cssText="display:flex;align-items:end;height:72px;gap:1px;background:#f3f6f8";
+              const peak=Math.max(...counts);
+              counts.forEach((c,i)=>{const b=el("div");b.style.cssText="flex:1;background:"+(mate==="2"?"#ca792f":"#087f78")+";height:"+100*c/peak+"%";
+                b.title=(lo+i*width)+"–"+Math.min(hi,lo+(i+1)*width-1)+" · "+c+" reads";bars.append(b)});
+              panel.append(el("p",(mate==="SE"?"Single-end":"R"+mate)+" · "+lo+" – "+hi+" · peak "+peak+" reads"),bars);
+            }
+          };
+          select.onchange();d.append(select,panel);
+        }
+        const cycles = rows("cycles").filter((r) => r.sample === sample);
+        if (cycles.length) {
+          d.append(el("h3", "Q30 by read cycle"));
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("viewBox", "0 0 600 145");
+          function draw(tag, attrs, text) {
+            const n = document.createElementNS(svg.namespaceURI, tag);
+            for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+            if (text) n.textContent = text;
+            svg.append(n);
+            return n;
+          }
+          for (const y of [0, 50, 100]) {
+            draw("line", { x1: 48, y1: 115 - y, x2: 585, y2: 115 - y, stroke: "#daE5eb" });
+            draw("text", { x: 0, y: 119 - y, fill: "#526a7a", "font-size": 12 }, y + "%");
+          }
+          const end = Math.max(...cycles.map((c) => +c.cycle));
+          const x = (i) => 48 + (535 * (i - 1)) / Math.max(1, end - 1);
+          for (const mate of new Set(cycles.map((r) => r.mate))) {
+            const color = mate === "2" ? "#bd671b" : "#05786e",
+              line = cycles.filter((c) => c.mate === mate);
+            draw("polyline", {
+              points: line.map((c) => x(+c.cycle) + "," + (115 - 100 * c.q30)).join(" "),
+              stroke: color,
+              fill: "none",
+              "stroke-width": 2.4,
+            });
+            for (const c of line) {
+              const dot = draw("circle", { cx: x(+c.cycle), cy: 115 - 100 * c.q30, r: 2, fill: color });
+              dot.append(el("title", "Cycle " + c.cycle + " · " + val("q30", c.q30)));
+            }
+          }
+          draw("text", { x: 48, y: 136, fill: "#526a7a", "font-size": 12 }, "Cycle 1");
+          draw(
+            "text",
+            { x: 578, y: 136, fill: "#526a7a", "font-size": 12, "text-anchor": "end" },
+            "Cycle " + end,
+          );
+          d.append(svg, el("p", "Teal · single or first mate     /     Amber · second mate. Prefix only."));
+        }
+        const evidence = rows("evidence").filter((r) => r.sample === sample);
+        d.append(el("h3", "Measurements and sources"));
+        const box = el("div", undefined, "scroll"),
+          t = el("table");
+        for (const row of evidence) {
+          const tr = el("tr");
+          tr.append(
+            el("td", label(row.metric)),
+            el("td", val(row.metric, row.value)),
+            el("td", row.source),
+          );
+          t.append(tr);
+        }
+        if (!evidence.length)
+          d.append(el("p", "No measurements in this preview. Check findings.tsv and evidence.tsv."));
+        else {
+          box.append(t);
+          d.append(box);
+        }
+        if (report.sections.some((s) => s.total > s.rows.length))
+          d.append(
+            el("p", "Some sections are previewed. Check the full TSV files for this sample.", "meta"),
+          );
+        $("drawer").showModal();
+      }
+      $("close").onclick = () => $("drawer").close();
+      const metrics = Object.keys(samples[0] || {}).filter(
+        (k) => !["sample", "group", "status", "qc_role", "qc_batch"].includes(k),
+      );
+      $("group").append(new Option("All groups", ""));
+      for (const g of new Set(samples.map((r) => r.group).filter(Boolean)))
+        $("group").append(new Option(g, g));
+      $("group").hidden =
+        $("group").options.length <= 1 || (!settings.group && $("group").options.length <= 2);
+      for (const k of metrics) $("metric").append(new Option(label(k), k));
+      $("metric").value =
+        ["q30", "library_size", "freemix", "gatk_contamination", "retention", "unique_mapping"].find((k) => metrics.includes(k)) ||
+        metrics[0] ||
+        "";
+      function plot() {
+        const k = $("metric").value,
+          g = $("group").value;
+        $("plot").hidden = !k;
+        if (!k) return;
+        const cohort = samples.filter((s) => (!g || s.group === g) && s[k] !== ""),
+          values = cohort.map((s) => +s[k]),
+          max = percent.has(k) ? 1 : Math.max(1, ...values.map(Math.abs));
+        $("chart").replaceChildren();
+        for (const r of cohort.slice(0, 150)) {
+          const b = btn("", () => detail(r.sample), "bar"),
+            i = el("i");
+          i.style.height = (Math.abs(+r[k]) / max) * 72 + "%";
+          if (tone(r.status) === "bad") i.style.background = "#b73d4e";
+          else if (tone(r.status) === "warn") i.style.background = "#d78838";
+          b.title = r.sample + " · " + r.status;
+          b.append(el("b", val(k, r[k])), i, el("span", r.sample));
+          $("chart").append(b);
+        }
+        $("description").textContent =
+          (cohort.length
+            ? "Showing " +
+              Math.min(cohort.length, 150) +
+              " of " +
+              cohort.length +
+              " measured samples in the preview. "
+            : "No measured values in this group. ") +
+          (values.some((v) => v < 0) ? "Bars show absolute magnitude. " : "") +
+          "Color reflects all sample flags. Select a bar for its evidence.";
+      }
+      $("group").onchange = $("metric").onchange = plot;
+      plot();
+      let tab, sortKey, asc, page, filtered, columns;
+      const tabs = new Map(),
+        perPage = 40;
+      for (const k of [
+        "studies",
+        "findings",
+        "samples",
+        "loadings",
+        "downloads",
+        "archive_fields",
+        "annotations",
+        "runs",
+        "rna",
+        "read_distributions",
+        "files",
+        "controls",
+        "blanks",
+        "fingerprints",
+        "baselines",
+        "design",
+        "similarity",
+        "modules",
+        "cycles",
+        "evidence",
+      ]) {
+        const b = btn(label(k), () => openTab(k));
+        tabs.set(k, b);
+        $("tabs").append(b);
+        b.hidden = !sections.has(k) && (comparing || k !== "findings");
+      }
+      function openTab(k) {
+        if (!tabs.has(k) || tabs.get(k).hidden) k = "findings";
+        tab = k;
+        page = 0;
+        sortKey = "";
+        asc = true;
+        $("query").value = "";
+        for (const [key, b] of tabs) b.setAttribute("aria-pressed", key === tab);
+        columns = Object.keys(rows(k)[0] || {});
+        const field = ["severity", "status", "integrity", "comparison", "mate", "result"].find((f) =>
+          columns.includes(f),
+        );
+        const select = $("filter");
+        select.replaceChildren(new Option("All rows", ""));
+        select.dataset.field = field || "";
+        select.hidden = !field;
+        if (field) for (const v of new Set(rows(tab).map((r) => r[field]))) select.append(new Option(v, v));
+        $("note").textContent = note[tab];
+        render();
+      }
+      function render() {
+        const q = $("query").value.toLowerCase(),
+          f = $("filter"),
+          data = rows(tab);
+        filtered = data.filter(
+          (r) =>
+            (!f.value || r[f.dataset.field] === f.value) &&
+            (!q || Object.values(r).some((v) => v.toLowerCase().includes(q))),
+        );
+        if (sortKey)
+          filtered.sort((a, b) => {
+            const x = a[sortKey],
+              y = b[sortKey];
+            return (
+              (asc ? 1 : -1) *
+              (x && y && Number.isFinite(+x) && Number.isFinite(+y)
+                ? x - y
+                : x.localeCompare(y, undefined, { numeric: true }))
+            );
+          });
+        const t = el("table"),
+          head = el("thead"),
+          tr = el("tr");
+        for (const key of columns) {
+          const th = el("th");
+          th.append(
+            btn(label(key) + (key === sortKey ? (asc ? " ↑" : " ↓") : ""), () => {
+              asc = sortKey !== key || !asc;
+              sortKey = key;
+              page = 0;
+              render();
+            }),
+          );
+          tr.append(th);
+        }
+        head.append(tr);
+        t.append(head);
+        const body = el("tbody");
+        for (const r of filtered.slice(page * perPage, (page + 1) * perPage)) {
+          const tr = el("tr");
+          for (const k of columns) {
+            const v = r[k],
+              td = el("td");
+            td.title = v;
+            if (!comparing && (k === "sample" || k === "other") && v) td.append(btn(v, () => detail(v), "link"));
+            else if (["status", "integrity", "severity", "comparison"].includes(k)) td.append(badge(v));
+            else if (
+              ["samples", "baselines", "cycles", "blanks", "rna", "loadings"].includes(tab) &&
+              v !== "" &&
+              !["group", "metric", "mate", "feature", "batch", "qc_batch", "qc_role", "study","sample"].includes(k) &&
+              Number.isFinite(+v)
+            ) {
+              td.className = "numeric";
+              td.textContent = val(k, v);
+              if (percent.has(k)) {
+                const line = el("div", undefined, "line"),
+                  fill = el("div");
+                fill.style.width = 100 * +v + "%";
+                line.append(fill);
+                td.append(line);
+              }
+            } else {
+              td.textContent = v || "—";
+              if (v.length > 22) td.className = "long";
+            }
+            tr.append(td);
+          }
+          body.append(tr);
+        }
+        t.append(body);
+        $("table").replaceChildren(
+          filtered.length
+            ? t
+            : el("p", data.length ? "No rows match your filters." : "No findings recorded.", "card"),
+        );
+        $("table").scrollTop = 0;
+        const total = sections.get(tab)?.total || 0;
+        $("scope").textContent =
+          (total > data.length
+            ? "Preview · " + data.length + " of " + fmt(total) + " rows. Full TSV available."
+            : fmt(total) + " rows") +
+          (sections.get(tab)?.columns > columns.length ? " · Columns truncated" : "");
+        $("counter").textContent = filtered.length
+          ? page * perPage +
+            1 +
+            "–" +
+            Math.min(filtered.length, (page + 1) * perPage) +
+            " of " +
+            fmt(filtered.length)
+          : "0 rows";
+        $("prev").disabled = page === 0;
+        $("next").disabled = (page + 1) * perPage >= filtered.length;
+        $("export").disabled = !filtered.length;
+      }
+      $("query").oninput = $("filter").onchange = () => {
+        page = 0;
+        render();
+      };
+      $("prev").onclick = () => {
+        page--;
+        render();
+      };
+      $("next").onclick = () => {
+        page++;
+        render();
+      };
+      $("export").onclick = () => {
+        const safe = (x) =>
+          '"' + (/^[\s]*[=+@-]/.test(x) && !Number.isFinite(+x) ? "'" : "") + x.replaceAll('"', '""') + '"';
+        const text = [columns, ...filtered.map((r) => columns.map((k) => r[k]))]
+          .map((r) => r.map(safe).join(","))
+          .join("\r\n");
+        const a = el("a");
+        a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+        a.download = tab + "-view.csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+      };
+      openTab(comparing ? "studies" : summary.metadata_only ? (rows("downloads").length ? "downloads" : "annotations") : rows("findings").length ? "findings" : samples.length ? "samples" : "files");
+    </script>
+  </body>
+</html>

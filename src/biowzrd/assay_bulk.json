@@ -1,0 +1,99 @@
+[
+  {
+    "step": "trimming",
+    "label": "Trimming",
+    "tools": [
+      "none",
+      "fastp",
+      "Trim Galore",
+      "Trimmomatic"
+    ],
+    "settings": "quality, length",
+    "inspect": "short surviving reads",
+    "compatibility": "preserve mate identities"
+  },
+  {
+    "step": "rrna",
+    "label": "rRNA removal",
+    "tools": [
+      "none",
+      "SortMeRNA",
+      "BBDuk"
+    ],
+    "settings": "reference, match rule",
+    "inspect": "per-sample losses",
+    "compatibility": "reference required"
+  },
+  {
+    "step": "annotation",
+    "label": "Genome and annotation",
+    "tools": [
+      "Ensembl or GENCODE",
+      "RefSeq"
+    ],
+    "settings": "release, gene classes",
+    "inspect": "gene coverage",
+    "compatibility": "freeze reference build"
+  },
+  {
+    "step": "alignment",
+    "label": "Mapping",
+    "tools": [
+      "STAR",
+      "HISAT2",
+      "Salmon",
+      "kallisto"
+    ],
+    "settings": "mismatches, multi-hits, decoys, k",
+    "inspect": "mapping and ambiguity",
+    "compatibility": "couple mapping and quantification when inseparable"
+  },
+  {
+    "step": "duplicates",
+    "label": "Duplicates",
+    "tools": [
+      "none",
+      "Picard",
+      "UMI-tools"
+    ],
+    "settings": "position, UMI",
+    "inspect": "expression bias",
+    "compatibility": "UMI mode requires UMIs"
+  },
+  {
+    "step": "assignment",
+    "label": "Gene assignment",
+    "tools": [
+      "featureCounts",
+      "HTSeq",
+      "STAR",
+      "RSEM",
+      "Salmon",
+      "kallisto"
+    ],
+    "settings": "multi-mapping, overlap, quality",
+    "inspect": "unassigned reasons",
+    "compatibility": "fix strandedness from the protocol"
+  },
+  {
+    "step": "bias",
+    "label": "Bias correction",
+    "tools": [
+      "model"
+    ],
+    "settings": "sequence, GC, position",
+    "inspect": "extreme GC features",
+    "compatibility": "verify model support"
+  },
+  {
+    "step": "aggregation",
+    "label": "Transcript to gene",
+    "tools": [
+      "sum",
+      "tximport"
+    ],
+    "settings": "length scaling",
+    "inspect": "multi-isoform genes",
+    "compatibility": "provide compatible gene map"
+  }
+]

@@ -5,6 +5,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: macOS test runner
+        type: choice
+        default: macos-latest
+        options:
+          - macos-15-intel
+          - macos-latest
 
 permissions:
   contents: read
@@ -30,9 +38,11 @@ jobs:
           python -m zipapp staging -m biowzrd.cli:entrypoint -c -o dist/biowzrd.pyz
           cp README.md dist/
           mkdir -p dist/docs
-          cp docs/guide.md dist/docs/
+          cp docs/*.md docs/*.json dist/docs/
+          python dist/biowzrd.pyz studio -o dist/biowzrd.html
+          python dist/biowzrd.pyz schema > dist/tools.json
           cd dist
-          sha256sum *.whl *.tar.gz *.pyz > SHA256SUMS
+          sha256sum *.whl *.tar.gz *.pyz *.html tools.json > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: biowzrd
@@ -46,7 +56,8 @@ jobs:
         include:
           - { os: ubuntu-latest, python: "3.10" }
           - { os: ubuntu-latest, python: "3.13" }
-          - { os: macos-latest, python: "3.13" }
+          - os: ${{ inputs.mac_runner || 'macos-latest' }}
+            python: "3.13"
           - { os: windows-latest, python: "3.13" }
     runs-on: ${{ matrix.os }}
     steps:
@@ -64,15 +75,75 @@ jobs:
       - name: Test the actual distributions without optional dependencies
         shell: bash
         run: |
-          python dist/biowzrd.pyz demo
+          python dist/biowzrd.pyz quality --demo -o quality-test
+          python dist/biowzrd.pyz verify quality-test
+          python dist/biowzrd.pyz pipeline -o workflow-test
+          python dist/biowzrd.pyz replay workflow-test -o workflow-replay
+          python dist/biowzrd.pyz catalog -o offline-library
+          python dist/biowzrd.pyz analyze --demo -o integrated
+          python dist/biowzrd.pyz verify integrated
+          python dist/biowzrd.pyz demo -o example
+          python dist/biowzrd.pyz counts example/counts.tsv --distances -o count-report
+          python dist/biowzrd.pyz verify count-report
+          python dist/biowzrd.pyz request dist/docs/jobs.json --plan
           python dist/biowzrd.pyz theme -o exported.R
           python -m pip install --no-deps dist/*.whl
-          biowzrd demo
+          biowzrd study example --samples example/samples.csv -o read-report
+          biowzrd verify read-report
+          biowzrd --json demo
           python -m biowzrd theme -o installed.R
           python -c "from pathlib import Path; assert Path('installed.R').read_bytes() == Path('exported.R').read_bytes()"
       - name: Test core, optional Python tools and legacy compatibility
         shell: bash
         run: |
           wheel=(dist/*.whl)
-          python -m pip install "${wheel[0]}[test]"
+          python -m pip install "${wheel[0]}[test,mcp,analysis]"
           python -m pytest -q -o pythonpath=.
+
+  standalone:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - ${{ inputs.mac_runner || 'macos-latest' }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          lfs: false
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: biowzrd
+          path: dist
+      - name: Build and exercise the standalone application
+        shell: bash
+        run: |
+          wheel=(dist/*.whl)
+          python -m pip install "${wheel[0]}[analysis,tree,ml]" "pyinstaller>=6.16,<7"
+          python -m PyInstaller --onefile --name biowzrd --distpath native --collect-data biowzrd --collect-data Bio --hidden-import biowzrd.workbench src/biowzrd/__main__.py
+          native/biowzrd quality --demo -o native-quality
+          native/biowzrd verify native-quality
+          native/biowzrd analyze --demo --pca -o native-example
+          native/biowzrd verify native-example
+          native/biowzrd catalog -o catalog
+          native/biowzrd pipeline -o study
+          native/biowzrd replay study -o rerun
+          native/biowzrd tokenize native-example/S01_R1.fq -o native-model.json
+          native/biowzrd theme -o native-theme.R
+          native/biowzrd schema > native/tools.json
+          python -c "import json, pathlib; load = lambda f: json.loads(pathlib.Path(f).read_bytes()); assert load('native/tools.json') == load('dist/tools.json')"
+          cp README.md LICENSE native/
+          cp -r docs native/
+          python -m zipfile -c biowzrd-${{ runner.os }}-${{ runner.arch }}.zip native
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: biowzrd-${{ runner.os }}-${{ runner.arch }}
+          path: biowzrd-*.zip
+          if-no-files-found: error

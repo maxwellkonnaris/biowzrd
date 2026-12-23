@@ -1,0 +1,1326 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>biowzrd · Workbench</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        background: #f4f6f8;
+        color: #182e40;
+        --teal: #07695f;
+        --muted: #52677a;
+        --line: #d9e1e7;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        background: white;
+        border: 1px solid #cad6df;
+        border-radius: 8px;
+        padding: 9px 15px;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      button:hover {
+        background: #eef5f5;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      button.primary {
+        background: var(--teal);
+        border-color: var(--teal);
+        color: white;
+      }
+      button.primary:hover {
+        background: #03524c;
+      }
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        background: #122c3c;
+        width: 250px;
+        color: white;
+        display: flex;
+        flex-direction: column;
+        padding: 20px 14px 0;
+        z-index: 3;
+      }
+      .brand {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        font-size: 25px;
+        font-weight: 700;
+        letter-spacing: -1px;
+        padding: 0 8px;
+        margin-bottom: 19px;
+      }
+      aside input {
+        width: 100%;
+        background: #1d3b4c;
+        border: 1px solid #3f5c6a;
+        color: white;
+      }
+      aside input::placeholder {
+        color: #bdd0da;
+      }
+      nav {
+        overflow: auto;
+        padding: 0 3px 22px 0;
+        margin-top: 6px;
+        scrollbar-color: #416576 transparent;
+        scrollbar-width: thin;
+      }
+      nav button {
+        display: block;
+        background: none;
+        color: #dce9ef;
+        text-align: left;
+        border: 0;
+        padding: 7px 11px;
+        font-weight: 450;
+        width: 100%;
+        margin: 2px 0;
+      }
+      nav button.active,
+      nav button:hover {
+        background: #245455;
+        color: #abf8e1;
+      }
+      nav button.active {
+        box-shadow: inset 3px 0 #67d5b9;
+        font-weight: 650;
+      }
+      nav h3,
+      .eyebrow {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 1.4px;
+        color: #98b6c8;
+        margin: 21px 10px 6px;
+      }
+      main {
+        margin-left: 250px;
+      }
+      header,
+      .bar,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      .bar {
+        justify-content: space-between;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid var(--line);
+        padding: 14px 4vw;
+        font-size: 13px;
+      }
+      #location {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--muted);
+        direction: ltr;
+        text-align: left;
+        flex: 1;
+      }
+      #status {
+        white-space: nowrap;
+        color: var(--teal);
+        font-weight: 600;
+      }
+      #status:before {
+        content: "";
+        display: inline-block;
+        background: #159178;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 7px;
+      }
+      article {
+        max-width: 1090px;
+        margin: auto;
+        padding: 34px 4vw 65px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(26px, 3vw, 36px);
+        letter-spacing: -1.25px;
+        line-height: 1.24;
+        margin: 4px 0 8px;
+      }
+      h2 {
+        font-size: 18px;
+        letter-spacing: -0.3px;
+      }
+      p,
+      small {
+        color: var(--muted);
+      }
+      .eyebrow {
+        color: var(--teal);
+        margin: 0;
+        font-weight: 700;
+      }
+      #example {
+        background: #e0f3ed;
+        border: 1px solid #b9e5d9;
+        position: relative;
+        overflow: hidden;
+      }
+      #example svg {
+        position: absolute;
+        inset: auto 0 0 auto;
+        height: 100%;
+        pointer-events: none;
+        opacity: 0.45;
+      }
+      #example .bar {
+        position: relative;
+      }
+      #publicStart button,
+      #example button {
+        flex-shrink: 0;
+      }
+      section,
+      form {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 22px 25px;
+        margin-top: 21px;
+      }
+      form {
+        padding: 0;
+        overflow: hidden;
+      }
+      #fields,
+      form footer {
+        padding: 21px 25px;
+      }
+      form footer {
+        border-top: 1px solid var(--line);
+        background: #fafbfc;
+        flex-wrap: wrap;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 17px;
+        margin-top: 17px;
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      input,
+      textarea,
+      select {
+        border: 1px solid #bdccd6;
+        border-radius: 7px;
+        background: white;
+        min-width: 0;
+        width: 100%;
+        padding: 9px 11px;
+        font-size: 14px;
+        font-weight: 400;
+      }
+      input[type="checkbox"] {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--teal);
+      }
+      label .row {
+        margin: 6px 0 2px;
+      }
+      label .row button {
+        color: var(--teal);
+        background: #f7fafa;
+        padding: 9px 11px;
+      }
+      small {
+        display: block;
+        font-weight: 400;
+        font-size: 12px;
+        margin-top: 4px;
+      }
+      #nav details {padding: 6px 0;border:0;background:transparent}
+      #nav summary {padding:12px 6px;color:var(--teal)}
+      summary {
+        cursor: pointer;
+        font-weight: 630;
+        color: var(--teal);
+      }
+      details {
+        border-top: 1px solid var(--line);
+        margin-top: 19px;
+        padding-top: 14px;
+      }
+      #warning,
+      #error {
+        color: #883819;
+        background: #fff2e2;
+        border-radius: 8px;
+        padding: 12px;
+        margin: 15px 0;
+        overflow-wrap: anywhere;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 13px;
+        max-height: 360px;
+        overflow: auto;
+        background: #f4f6f8;
+        padding: 12px;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        width: min(580px, 95vw);
+        padding: 20px;
+        color: inherit;
+      }
+      dialog::backdrop {
+        background: #112a3c80;
+      }
+      #listing {
+        margin-top: 12px;
+        overflow: auto;
+        max-height: 55vh;
+      }
+      #listing button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        overflow-wrap: anywhere;
+      }
+      #listing button span {
+        float: right;
+        color: var(--teal);
+      }
+      #where {
+        overflow-wrap: anywhere;
+        margin: 14px 0;
+      }
+      #preview {
+        width: 95vw;
+        max-width: 1450px;
+        height: 95vh;
+      }
+      iframe {
+        width: 100%;
+        height: calc(100% - 52px);
+        border: 1px solid var(--line);
+        margin-top: 10px;
+      }
+      #trait {
+        margin: 12px 0;
+      }
+      #trait + div {
+        display: flex;
+        gap: 8px 20px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+        overflow-wrap: anywhere;
+      }
+      #next {
+        flex-wrap: wrap;
+        justify-content: start;
+        margin: 14px 0;
+      }
+      #exports {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        max-height: 180px;
+        overflow: auto;
+      }
+      #exports button {
+        padding: 6px 10px;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      #results p {
+        overflow-wrap: anywhere;
+        margin: 8px 0;
+      }
+      #menu,
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 950px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        #qualityIntro .bar,
+        #publicStart .bar,
+        #example .bar {
+          align-items: start;
+          flex-direction: column;
+        }
+        #example svg {
+          display: none;
+        }
+      }
+      @media (max-width: 760px) {
+        aside {
+          display: none;
+          width: min(330px, 90vw);
+          box-shadow: 0 0 0 100vmax #183b4677;
+        }
+        aside.show {
+          display: flex;
+        }
+        main {
+          margin: 0;
+        }
+        #menu {
+          display: block !important;
+        }
+        article {
+          padding: 22px 4vw;
+        }
+        section,
+        #fields,
+        form footer {
+          padding: 17px;
+        }
+        header {
+          flex-wrap: wrap;
+        }
+        #location {
+          order: 4;
+          flex-basis: 100%;
+        }
+        #results .bar,
+        footer.bar {
+          align-items: start;
+          flex-direction: column;
+        }
+        .row {
+          flex-wrap: wrap;
+        }
+        label .row {
+          flex-wrap: nowrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside id="rail">
+      <div class="brand">
+        <svg
+          width="34"
+          height="34"
+          viewBox="0 0 36 36"
+          fill="none"
+          stroke="#7ce4c7"
+          stroke-width="3"
+          stroke-linecap="round"
+        >
+          <path d="M6 3C6 21 30 15 30 33M30 3C30 21 6 15 6 33" />
+          <path stroke-width="2" d="M7 7H29M11 12H25M11 24H25M7 29H29" /></svg
+        >biowzrd
+      </div>
+      <input type="search" id="search" aria-label="Search tools" placeholder="Search tools" />
+      <nav id="nav"></nav>
+    </aside>
+    <main>
+      <header>
+        <button id="menu">Tools</button><strong id="status">Local workspace</strong>
+        <div id="location"></div>
+        <button id="live" title="Query the current nf-core release catalog">Live catalog ↗</button>
+        <button id="history">Runs (0)</button>
+      </header>
+      <article>
+        <div class="eyebrow" id="category"></div>
+        <h1 id="title">Workbench</h1>
+        <p id="description"></p>
+        <section id="weekly" hidden>
+          <div class="bar">
+            <h2>Release checks</h2>
+            <label class="row"><input type="checkbox" id="automatic" /> Check weekly on launch</label>
+          </div>
+          <p id="lastCheck"></p>
+        </section>
+        <div id="error" role="alert" hidden></div>
+        <section id="example" hidden>
+          <svg viewBox="0 0 360 110" fill="none" stroke="#70bda6" id="waves"></svg>
+          <div class="bar">
+            <div>
+              <h2>Explore an example study</h2>
+              <p>8 samples · paired reads · 2 groups · 4 features</p>
+            </div>
+            <button id="try">Run example →</button>
+          </div>
+        </section>
+        <section id="qualityIntro" hidden>
+          <div class="bar">
+            <div>
+              <h2>See how quality issues appear</h2>
+              <p>12 synthetic libraries · paired reads · count matrix · FastQC · fastp · DNA mixture estimates</p>
+            </div>
+            <button id="tryQuality">Open quality demo →</button>
+          </div>
+        </section>
+        <section id="publicStart" hidden>
+          <div class="bar">
+            <div>
+              <h2>Explore a public study</h2>
+              <p>GSE52778 · 16 human airway samples · RNA counts and treatment groups</p>
+            </div>
+            <button id="airway">Preview GEO study →</button>
+          </div>
+        </section>
+        <section id="results" hidden aria-live="polite">
+          <div class="bar">
+            <h2 id="outcome"></h2>
+            <button class="primary" id="view" hidden>Open report ↗</button>
+          </div>
+          <p id="message"></p>
+          <div class="bar" id="next"></div>
+          <div id="exports"></div>
+          <details>
+            <summary>Result JSON</summary>
+            <pre id="json"></pre>
+          </details>
+        </section>
+        <form id="form" hidden>
+          <div id="fields"></div>
+          <footer class="bar">
+            <div class="row">
+              <button type="button" id="save">Save request</button
+              ><button type="button" id="clear">Reset</button>
+            </div>
+            <button class="primary" id="submit">Run analysis →</button>
+          </footer>
+        </form>
+        <small id="version"></small>
+      </article>
+    </main>
+    <dialog id="picker">
+      <div class="bar">
+        <h2 id="pickerTitle">Workspace</h2>
+        <button id="close">Close</button>
+      </div>
+      <p id="where"></p>
+      <div class="row" id="folderActions">
+        <button id="back">Up a folder</button><button id="use">Use this folder</button>
+      </div>
+      <div id="listing"></div>
+    </dialog>
+    <dialog id="preview">
+      <div class="bar">
+        <h2>Study report</h2>
+        <button id="dismiss">Close report</button>
+      </div>
+      <iframe id="report" title="Analysis report" sandbox="allow-scripts allow-downloads"></iframe>
+    </dialog>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        el = (tag, txt, cls) => {
+          const n = document.createElement(tag);
+          if (txt != null) n.textContent = txt;
+          if (cls) n.className = cls;
+          return n;
+        },
+        button = (t, fn) => {
+          const n = el("button", t);
+          n.type = "button";
+          n.onclick = fn;
+          return n;
+        };
+      const key = location.hash.slice(1) || sessionStorage.getItem("biowzrd");
+      sessionStorage.setItem("biowzrd", key);
+      history.replaceState(null, "", location.pathname);
+      let catalog = [],
+        active,
+        inputs = {},
+        jobs = [],
+        chosen,
+        folder = "",
+        target,
+        timer,
+        previewUrl;
+      const groups = {
+        "Start here": "sensitivity",
+        "Studies and benchmarks": "get quality compare benchmark design",
+        Workflows: "pipeline replay catalog",
+        "Public studies": "geo geo-import subset gdc quant",
+        "Assay quality": "fastqc peaks methylation variants",
+        Analysis: "analyze counts cells enrich featurecounts combine tree",
+        "Find public data": "search discover runs download pubmed mgnify mgrast kegg hmp",
+        "Reads & quality": "study inspect validate inventory qc fastp-report kmers profile counts-16s",
+        "Sample sheets": "audit prepare check merge manifest",
+        "Models & utilities": "tokenize embed verify doctor theme studio demo",
+      };
+      const names = {
+        get: "Download and check",
+        quality: "Check a folder",
+        compare: "Compare studies",
+        benchmark: "Benchmark preprocessing",
+        sensitivity: "Which step changed my counts?",
+        design: "Plan a benchmark",
+        geo: "Get GEO counts",
+        "geo-import": "Import local GEO files",
+        subset: "Select a cohort",
+        gdc: "GDC STAR counts",
+        quant: "Transcript estimates",
+        fastqc: "FastQC reports",
+        peaks: "Peak overlap",
+        methylation: "Methylation coverage",
+        variants: "Genotype quality",
+        pipeline: "Run a pipeline",
+        replay: "Replay a run",
+        catalog: "Workflow library",
+        analyze: "Study analysis",
+        counts: "Feature counts",
+        cells: "Single-cell QC",
+        enrich: "Set enrichment",
+        featurecounts: "Import featureCounts",
+        combine: "Combine tables",
+        study: "Read quality",
+        search: "Search ENA",
+        discover: "Search GEO & SRA",
+        runs: "Run accessions",
+        doctor: "Check installation",
+        qc: "Filter with fastp",
+        inventory: "Read inventory",
+        validate: "Validate FASTQ",
+        inspect: "Inspect a file",
+        verify: "Verify results",
+        "fastp-report": "Filtering reports",
+        tree: "Prune a tree",
+        "counts-16s": "16S counts · DADA2",
+        profile: "Microbial profiles",
+        kmers: "Count k-mers",
+        audit: "Metadata audit",
+        pubmed: "PubMed",
+        mgnify: "MGnify",
+        mgrast: "MG-RAST",
+        kegg: "KEGG",
+        hmp: "HMP",
+        studio: "Export Studio",
+        demo: "Quick demo",
+        embed: "Embed table rows",
+        tokenize: "Train tokenizer",
+      };
+      const title = (x) => names[x] || x.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()),
+        category = (x) => Object.keys(groups).find((g) => groups[g].split(" ").includes(x)) || "More tools";
+      const date = () => new Date().toISOString().replace(/\D/g, "").slice(0, 17);
+      function fail(e) {
+        $("error").hidden = false;
+        $("error").textContent = e.message;
+        $("error").scrollIntoView({ block: "nearest" });
+      }
+      window.addEventListener("unhandledrejection", (e) => fail(e.reason));
+      async function api(path, data, blob = false) {
+        const res = await fetch("/api/" + path, {
+          headers: { "X-Biowzrd": key, "Content-Type": "application/json" },
+          method: data ? "POST" : "GET",
+          body: data ? JSON.stringify(data) : undefined,
+        });
+        if (!res.ok) throw Error((await res.json()).error);
+        return blob ? res.blob() : res.json();
+      }
+      function nav() {
+        const q = $("search").value.toLowerCase();
+        const more=el("details");
+        more.open=Boolean(q||($("nav").querySelector("details")?.open)||active?.name!=="sensitivity");
+        more.append(el("summary","More tools"));
+        $("nav").replaceChildren();
+        for (const g of Object.keys(groups)) {
+          const tools = groups[g]
+            .split(" ")
+            .map((x) => catalog.find((t) => t.name === x))
+            .filter((t) => t && [title(t.name), t.description, t.name].join(" ").toLowerCase().includes(q));
+          if (!tools.length) continue;
+          const group=g==="Start here"?$("nav"):more;
+          group.append(el("h3", g));
+          for (const t of tools) {
+            const n = button(title(t.name), () => choose(t));
+            n.title = t.description;
+            n.dataset.command = t.name;
+            if (t === active) n.className = "active";
+            group.append(n);
+          }
+        }
+        $("nav").append(more);
+      }
+      function control(k, s, required, init) {
+        const label = el("label"),
+          path = (s.items || s).format === "path",
+          box = el(s.enum ? "select" : s.type === "array" ? "textarea" : "input");
+        box.id = "field-" + k;
+        inputs[k] = box;
+        box.required = required;
+        const name =
+          {
+            source: active.name === "get" ? "Study ID or file link" : "Source",
+            counts: "Count matrix",
+            matrices: "Count matrices",
+            labels: "Method names",
+            design: "Method settings table",
+            blocks: "Repeated samples · block table",
+            shared: "Use shared IDs only",
+            trim: "Tail trim threshold",
+            min_mean: "Mean quality threshold",
+            directory: "Input folder",
+            output: "Save to",
+            key: "ID column",
+            pca: "PCA",
+            metadata: "Sample sheet",
+            group: "Group column",
+            case: "Case label",
+            control: "Control label",
+            pair: "Pair ID column",
+            hash_inputs: "Hash read files",
+            pseudocount: "CLR pseudocount",
+            metadata_only: "Metadata only · skip bulk data",
+            execute: "Execute transfer",
+            demo: "Use example data",
+          }[k] || k.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+        const row = el("div", null, "row");
+        row.append(box);
+        label.append(row);
+        if (s.type === "boolean") {
+          box.type = "checkbox";
+          box.checked = Boolean(init ?? s.default);
+          row.append(document.createTextNode(name));
+        } else {
+          label.prepend(document.createTextNode(name + (required ? " *" : "")));
+          if (s.enum) {
+            if (!required) box.append(new Option("Choose…", ""));
+            for (const item of s.enum) box.append(new Option(item, item));
+          }
+          if (["integer", "number"].includes(s.type)) {
+            box.type = "number";
+            box.step = s.type === "integer" ? "1" : "any";
+            if (s.minimum) box.min = s.minimum;
+          }
+          if (s.type === "array") box.placeholder = "One value per line";
+          else if (path) box.placeholder = "Workspace path";
+          let v = init ?? s.default;
+          if (v != null) box.value = Array.isArray(v) ? v.join("\n") : v;
+          if (path && k !== "output") row.append(button("Browse", () => browse(box)));
+        }
+        if (s.description) label.append(el("small", s.description));
+        return label;
+      }
+      function choose(t, values = {}) {
+        active = t;
+        $("form").oninput = null;
+        $("qualityIntro").hidden = t.name !== "quality";
+        $("weekly").hidden = t.name !== "catalog";
+        inputs = {};
+        $("rail").classList.remove("show");
+        $("error").hidden = $("results").hidden = true;
+        $("example").hidden = t.name !== "analyze";
+        $("publicStart").hidden = t.name !== "get";
+        $("form").hidden = false;
+        if (t.name === "get") $("form").after($("results"), $("publicStart"));
+        else $("form").before($("results"));
+        nav();
+        $("category").textContent = category(t.name) + " / " + t.name;
+        $("title").textContent = title(t.name);
+        $("description").textContent = t.description;
+        const fields = $("fields");
+        fields.replaceChildren();
+        if ((t.network || t.external) && t.name !== "get") {
+          const note = el(
+            "p",
+            [
+              t.network ? "This tool can contact a public service. Review your inputs before running." : "",
+              ["pipeline", "analyze", "replay"].includes(t.name)
+                ? "Differential abundance requires R and ALDEx3. Descriptive analyses work without R."
+                : t.external
+                  ? t.name==="sensitivity" ? "Built-in runs work offline. VSEARCH and DADA2 require local installations if selected." : "Requires separately installed software. See Check installation."
+                  : "",
+            ].join(" "),
+          );
+          note.id = "warning";
+          fields.append(note);
+        }
+        const spec = t.inputSchema,
+          analysis = t.name === "analyze",
+          sections = analysis
+            ? {
+                "Study files": ["counts", "metadata", "directory", "output"],
+                "Groups & ALDEx3 comparisons": ["key", "group", "case", "control", "pair", "pseudocount"],
+                "Analysis options": [
+                  "distances",
+                  "pca",
+                  "min_samples",
+                  "hash_inputs",
+                  "draws",
+                  "gamma",
+                  "seed",
+                  "demo",
+                ],
+              }
+            : t.name === "sensitivity"
+              ? {"Study or example":["inputs","demo","assay","output"], "Experiment settings":["steps","backgrounds","reads_per_sample","max_mismatch_rate","seed","draws","threads"], "Does my conclusion survive? · ALDEx3":["case","control","da_draws","gamma"],"R and BIOM export":["export_run"], "Optional local tools and provenance":["dada2","vsearch","container_digest","database_release"]}
+            : t.name === "benchmark"
+              ? {"Compare the same samples": ["matrices","output"], "Method settings and matching": ["labels","shared","design","blocks"], "Read settings": ["directory","feature","trim","min_mean"], "Example": ["demo"]}
+            : t.name === "get"
+              ? { "Public data": ["source", "metadata_only"], "Save location and GEO build": ["output", "build"] }
+              : t.name === "quality"
+                ? {
+                    "Study folder": ["directory", "output"],
+                    "Optional files": ["manifest", "metadata", "counts"],
+                    "Comparisons and thresholds": [
+                      "key",
+                      "group",
+                      "batch",
+                      "similarity",
+                      "min_q30",
+                      "min_retention",
+                      "max_freemix",
+                      "max_gatk_contamination",
+                      "z_limit",
+                      "fail_on",
+                    ],
+                  }
+                : { Parameters: Object.keys(spec.properties) };
+        for (const [i, [name, keys]] of Object.entries(Object.entries(sections))) {
+          const block = el(+i ? "details" : "div");
+          block.append(el(+i ? "summary" : "h2", keys.length ? name : "No inputs required"));
+          if (+i && keys.some((k) => values[k] != null)) block.open = true;
+          const grid = el("div", null, "grid");
+          for (const k of keys) {
+            let v = values[k];
+            if (k === "output" && v == null) {
+              const dir =
+                "get quality compare benchmark sensitivity design geo geo-import subset gdc quant fastqc peaks methylation variants pipeline replay catalog analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                  .split(" ")
+                  .includes(t.name);
+              const ext =
+                { tree: ".nwk", theme: ".R", studio: ".html", tokenize: ".json" }[t.name] || ".tsv";
+              v = "results/" + t.name + "-" + date() + (dir ? "" : ext);
+            }
+            grid.append(control(k, spec.properties[k], spec.required.includes(k), v));
+          }
+          block.append(grid);
+          fields.append(block);
+        }
+        if (t.name === "benchmark") {
+          const mode = el("select");
+          mode.setAttribute("aria-label","Benchmark input");
+          for (const v of ["Count matrices","FASTQ folder","Synthetic example"]) mode.add(new Option(v,v));
+          fields.prepend(mode);
+          const [methods,reads,example] = fields.querySelectorAll("details");
+          example.hidden = true;
+          mode.onchange = () => {
+            const m = mode.selectedIndex;
+            inputs.matrices.closest("label").hidden = m !== 0;
+            methods.hidden = false;
+            inputs.labels.closest("label").hidden = inputs.shared.closest("label").hidden = m !== 0;
+            inputs.design.closest("label").querySelector("small").textContent = m ? "Optional table with method, trim_q, mean_q and optionally min_length and max_n. Omit the threshold options when using a table." : "Optional table with method and one column per processing choice.";
+            reads.hidden = m === 0;
+            reads.open = m === 1;
+            inputs.directory.closest("label").hidden = m !== 1;
+            inputs.demo.checked = m === 2;
+            inputs.directory.required = m === 1;
+            inputs.matrices.required = m === 0;
+            $("results").hidden = true;
+          };
+          mode.selectedIndex = values.demo ? 2 : values.directory ? 1 : 0;
+          mode.onchange();
+          inputs.matrices.placeholder = "original/counts.tsv\nfiltered/counts.tsv";
+        }
+        if (t.name === "get") {
+          const field = inputs.source;
+          field.placeholder = "GSE52778, SRR1039508, zenodo:12345 or a public link";
+          field.closest("label").querySelector("small").remove();
+          field.closest("label").style.gridColumn = "1 / -1";
+          $("form").oninput = () => {
+            $("results").hidden = true;
+          };
+          fields.firstElementChild.append(
+            el(
+              "p",
+              "GEO · SRA · ENA · DDBJ · ENCODE · GDC · BioStudies / ArrayExpress · Zenodo · Figshare",
+            ),
+          );
+        }
+        if (t.name === "pipeline") {
+          const text = el("p");
+          text.style.marginTop = "12px";
+          fields.firstElementChild.after(text);
+          const display = () => {
+            const r = inputs.recipe.value || "example",
+              da = r.endsWith("-da"),
+              base = r.replace(/-da$/, "");
+            const files = {
+              sensitivity: "counts.tsv and samples.tsv. Compares zero, chosen and double gamma",
+              example: "Runs on synthetic data. No input folder is required.",
+              quality: "dataset/ with downloads, QC reports and optional counts.tsv and samples.tsv",
+              "geo-study": "raw.tsv.gz and series.txt.gz from Get GEO counts",
+              gdc: "star/ with unstranded STAR counts and samples.tsv with Sample and File",
+              salmon: "salmon/ with quant.sf files named by sample and samples.tsv with Sample and File",
+              kallisto: "kallisto/ with abundance tables and samples.tsv with Sample and File",
+              rsem: "rsem/ with gene estimates and samples.tsv with Sample and File",
+              fastqc: "qc/ with FastQC ZIP or summary files",
+              peaks: "peaks/ with two or more BED or peak files on the same build",
+              methylation: "sites.cov with sorted Bismark coverage",
+              variants: "cohort.vcf with sample genotypes",
+              metadata: "samples.tsv",
+              bulk: "counts.tsv and samples.tsv",
+              cohort: "counts.tsv, samples.tsv and reads/",
+              diversity: "counts.tsv and samples.tsv",
+              featurecounts: "featureCounts.txt and samples.tsv",
+              "single-cell": "matrix/ with 10x files, barcodes.tsv and samples.tsv",
+              "read-quality": "reads/ and samples.tsv",
+              "fastp-summary": "qc/ with fastp JSON reports",
+              enrichment: "selected.txt, tested.txt and sets.gmt",
+            };
+            text.textContent =
+              (base === "example" ? "" : "In the input folder, supply ") +
+              files[base] +
+              (da ? " · ALDEx3 only. Check the group labels before running." : "");
+            for (const k of ["group", "case", "control"]) inputs[k].required = da;
+            for (const k of ["group", "case", "control", "pair", "draws", "gamma", "seed"])
+              inputs[k].closest("label").hidden = !da;
+          };
+          inputs.recipe.onchange = display;
+          display();
+        }
+        $("submit").textContent =
+          t.name === "get"
+            ? "Preview download →"
+            : t.name === "quality"
+              ? "Check folder →"
+              : analysis
+                ? "Run analysis →"
+                : "Run tool →";
+        if (t.name === "geo") {
+          const label = () =>
+            ($("submit").textContent = inputs.execute.checked
+              ? "Download and import →"
+              : "Preview files →");
+          inputs.execute.onchange = label;
+          label();
+        }
+        window.scrollTo(0, 0);
+      }
+      function request() {
+        const args = {};
+        for (const [k, box] of Object.entries(inputs)) {
+          if (box.closest("label").hidden || box.closest("details")?.hidden && k !== "demo") continue;
+          const s = active.inputSchema.properties[k],
+            v = box.value.trim();
+          if (s.type === "boolean") {
+            if (box.checked) args[k] = true;
+          } else if (v !== "")
+            args[k] =
+              s.type === "array"
+                ? v.split(/\s*\n\s*/)
+                : ["integer", "number"].includes(s.type)
+                  ? Number(v)
+                  : v;
+        }
+        return { command: active.name, arguments: args };
+      }
+      function download(blob, name) {
+        const a = el("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      }
+      async function run(req) {
+        const allow = req.arguments.execute === true;
+        if (
+          allow &&
+          req.command !== "get" &&
+          !confirm("Start this file transfer? This may download a large dataset.")
+        )
+          return;
+        $("error").hidden = true;
+        const res = await api("run", { request: req, allow_transfer: allow });
+        chosen = res.id;
+        await poll();
+        $("results").scrollIntoView({ block: "nearest" });
+      }
+      async function poll() {
+        clearTimeout(timer);
+        jobs = await api("jobs");
+        $("history").textContent = "Runs (" + jobs.length + ")";
+        const busy = jobs[0]?.state === "running";
+        $("tryQuality").disabled = $("live").disabled = $("try").disabled = $("submit").disabled = busy;
+        if (busy) timer = setTimeout(poll, 650);
+        const job = jobs.find((j) => j.id === chosen);
+        if (job && job.command === active.name) show(job);
+      }
+      function cohortPicker(rows) {
+        const panel = el("div"),
+          select = el("select"),
+          options = el("div");
+        select.id = "trait";
+        select.setAttribute("aria-label", "Sample annotation");
+        select.append(new Option("Choose a sample annotation…", ""));
+        for (const key of Object.keys(rows[0])) {
+          if (key !== "Sample") select.append(new Option(key, key));
+        }
+        select.onchange = () => {
+          inputs.column.value = select.value;
+          inputs.values.value = "";
+          options.replaceChildren();
+          if (!select.value) return;
+          const counts = new Map();
+          for (const row of rows) {
+            const value = row[select.value];
+            if (value?.trim()) counts.set(value, (counts.get(value) || 0) + 1);
+          }
+          for (const [value, n] of counts) {
+            const choice = el("label", null, "row"),
+              check = el("input");
+            check.type = "checkbox";
+            check.value = value;
+            check.onchange = () =>
+              (inputs.values.value = [...options.querySelectorAll("input:checked")]
+                .map((x) => x.value)
+                .join("\n"));
+            choice.append(check, document.createTextNode(value + " (" + n + ")"));
+            options.append(choice);
+          }
+        };
+        panel.append(el("h2", "Choose samples from this study"), select, options);
+        $("fields").prepend(panel);
+      }
+      function showDownload(j, data, next) {
+        if (!j.result)
+          return j.request.arguments.execute
+            ? "Downloading files and checking quality…"
+            : "Looking up public files…";
+        if (!data) return j.result.error.message;
+        if (!data.plan_only) {
+          const q = data.summary;
+
+          return (
+            data.downloaded +
+            " downloaded · " + q.linked + " additional links · " + q.annotated + " annotated IDs · " +
+            q.samples +
+            " samples · " +
+            q.blockers +
+            " blockers · " +
+            q.reviews +
+            " review flags. Saved in " +
+            j.request.arguments.output
+          );
+        }
+        const size = data.bytes
+          ? data.bytes >= 1e9
+            ? (data.bytes / 1e9).toFixed(2) + " GB"
+            : data.bytes >= 1e6
+              ? (data.bytes / 1e6).toFixed(2) + " MB"
+              : data.bytes.toLocaleString() + " bytes"
+          : "Size unavailable";
+        const action = button(data.metadata_only ? "Save metadata →" : "Download and check →", () => {
+          action.disabled = true;
+          run({
+            command: "get",
+            arguments: { ...j.request.arguments, execute: true, plan_id: data.plan_id },
+          });
+        });
+        action.className = "primary";
+        next.append(action);
+        next.append(button("Save full file list", () => download(
+          new Blob([JSON.stringify(data.listing, null, 2)], {type:"application/json"}), "available-files.json"
+        )));
+        return (
+          data.provider +
+          " · " +
+          data.files +
+          (data.metadata_only ? " data files in listing · metadata mode · " : (data.files === 1 ? " file · " : " files · ")) +
+          size +
+          " · " +
+          data.names.join(", ") +
+          (data.files > data.names.length ? " …" : "")
+        );
+      }
+      function show(j) {
+        $("results").hidden = false;
+        $("outcome").textContent = title(j.command) + " · " + j.state;
+        $("view").hidden = !j.files?.includes("report.html");
+        $("json").textContent = JSON.stringify(j.result || j.request, null, 2);
+        $("exports").replaceChildren();
+        const next = $("next");
+        next.replaceChildren();
+        const follow = (label, command, args) =>
+          next.append(
+            button(label, () =>
+              choose(
+                catalog.find((t) => t.name === command),
+                args,
+              ),
+            ),
+          );
+        const imported = j.files?.includes("data/report.json");
+        const dir = j.request.arguments.output + (imported ? "/data" : "");
+        if (["get","quality"].includes(j.command) && j.files?.includes("samples.tsv") && !j.result?.result?.summary?.metadata_only)
+          follow("Compare with another study →", "compare", {studies:[j.request.arguments.output]});
+        if (j.result?.result?.plan_only && j.command === "geo") {
+          follow("Prepare download →", "geo", { ...j.request.arguments, execute: true });
+        }
+        if (j.files?.includes("steps/audit/report.html"))
+          next.append(
+            button("Open quality dashboard →", async () => {
+              previewUrl = URL.createObjectURL(
+                new Blob([await get("steps/audit/report.html")], { type: "text/html" }),
+              );
+              $("report").src = previewUrl;
+              $("preview").showModal();
+            }),
+          );
+        if (j.files?.length && ["geo", "geo-import", "subset", "download"].includes(j.command)) {
+          follow("Review study quality →", "quality", {
+            directory: dir,
+            ...(j.command === "download" ? { manifest: j.request.arguments.manifest } : {}),
+          });
+        }
+        for (const file of ["counts.tsv","estimated_counts.tsv"]) {
+          const path = imported ? "data/" + file : file;
+          if (j.files?.includes(path) || (imported && file === "counts.tsv"))
+            follow("Benchmark this matrix →", "benchmark", {matrices:[dir + "/" + file]});
+        }
+        if (imported || (j.files?.includes("counts.tsv") && j.files.includes("samples.tsv"))) {
+          next.append(
+            button("Select a cohort →", async () => {
+              const data = JSON.parse(
+                await (await get(imported ? "data/report.json" : "report.json")).text(),
+              );
+              const samples = data.sections.find((s) => s.name === "samples");
+              choose(
+                catalog.find((t) => t.name === "subset"),
+                { counts: dir + "/counts.tsv", metadata: dir + "/samples.tsv" },
+              );
+              if (
+                samples?.rows.length &&
+                samples.total === samples.rows.length &&
+                samples.columns === Object.keys(samples.rows[0]).length
+              )
+                cohortPicker(samples.rows);
+            }),
+          );
+          follow("Analyze counts →", "pipeline", { recipe: "bulk", inputs: dir });
+          if (j.command === "subset")
+            follow("Set up ALDEx3 →", "pipeline", {
+              recipe: "bulk-da",
+              inputs: dir,
+              group: j.request.arguments.column,
+              case: "",
+              control: "",
+            });
+          if (imported || j.files.includes("series.txt.gz"))
+            follow("Run from source files →", "pipeline", { recipe: "geo-study", inputs: dir });
+        }
+        const data = j.result?.result;
+        $("message").textContent =
+          j.result?.error?.message ||
+          (data?.directory && data.directory.replace($("location").textContent, ".")) ||
+          (data?.plan_only && j.command === "geo"
+            ? "Preview only. Check the two file URLs under Result JSON, then prepare the download."
+            : "") ||
+          data?.output ||
+          (data ? JSON.stringify(data) : "Working locally. Keep biowzrd running.");
+        if (data?.summary?.warnings?.length) {
+          $("outcome").textContent="Review required";
+          $("message").textContent=data.summary.warnings.join(" ");
+        }
+        if (j.command === "get") {
+          $("message").textContent = showDownload(j, data, next);
+          $("outcome").textContent = data?.plan_only
+            ? "Ready to download"
+            : j.state === "running"
+              ? "Working…"
+              : data
+                ? "Quality report ready"
+                : "Check the source";
+        }
+        next.hidden = !next.childElementCount;
+        const get = (name) => api("export?id=" + j.id + "&name=" + encodeURIComponent(name), null, true);
+        $("view").onclick = async () => {
+          previewUrl = URL.createObjectURL(new Blob([await get("report.html")], { type: "text/html" }));
+          $("report").src = previewUrl;
+          $("preview").showModal();
+        };
+        if (j.command === "get") {
+          for (const file of ["downloads.tsv", "archive.json", "annotations.tsv", "runs.tsv", "archive_fields.tsv"])
+            if (j.files?.includes(file))
+              $("exports").append(button(file, async () => download(await get(file), file)));
+          return;
+        }
+        for (const f of [...(j.files || [])].sort(
+          (a, b) => Number(a.endsWith(".fq")) - Number(b.endsWith(".fq")),
+        ))
+          $("exports").append(button(f, async () => download(await get(f), f.replaceAll("/", "-"))));
+      }
+      function pick(path) {
+        target.value = target.tagName === "TEXTAREA" && target.value ? target.value + "\n" + path : path;
+        $("picker").close();
+      }
+      async function browse(box, dir = "") {
+        target = box;
+        folder = dir;
+        $("pickerTitle").textContent = "Choose a file or folder";
+        $("where").textContent = dir || "Workspace";
+        $("folderActions").hidden = false;
+        $("back").disabled = !dir;
+        $("listing").replaceChildren();
+        const data = await api("files?folder=" + encodeURIComponent(dir));
+        for (const item of data.entries) {
+          const path = dir ? dir + "/" + item.name : item.name;
+          const n = button(item.name, () => (item.folder ? browse(box, path) : pick(path)));
+          if (item.folder) n.append(el("span", "Folder ›"));
+          $("listing").append(n);
+        }
+        if (!$("picker").open) $("picker").showModal();
+      }
+      $("history").onclick = () => {
+        $("pickerTitle").textContent = "Session runs";
+        $("where").textContent = jobs.length
+          ? "Select a run to inspect its results and settings."
+          : "No runs yet.";
+        $("folderActions").hidden = true;
+        $("listing").replaceChildren();
+        for (const j of jobs)
+          $("listing").append(
+            button(
+              title(j.command) + " · " + j.state + " · " + (j.request.arguments?.output || j.id),
+              () => {
+                choose(
+                  catalog.find((t) => t.name === j.command),
+                  j.request.arguments,
+                );
+                chosen = j.id;
+                show(j);
+                $("picker").close();
+              },
+            ),
+          );
+        $("picker").showModal();
+      };
+      $("back").onclick = () => browse(target, folder.split("/").slice(0, -1).join("/"));
+      $("use").onclick = () => pick(folder || ".");
+      $("close").onclick = () => $("picker").close();
+      $("dismiss").onclick = () => $("preview").close();
+      $("preview").onclose = () => {
+        $("report").removeAttribute("src");
+        URL.revokeObjectURL(previewUrl);
+      };
+      $("menu").onclick = () => $("rail").classList.add("show");
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("aside,#menu")) $("rail").classList.remove("show");
+      });
+      $("live").onclick = () => {
+        choose(
+          catalog.find((t) => t.name === "catalog"),
+          { online: true },
+        );
+        run(request());
+      };
+      $("automatic").onchange = async () => {
+        try {
+          await api("preferences", { automatic: $("automatic").checked });
+          $("lastCheck").textContent = $("automatic").checked
+            ? "Enabled for this workspace. Checks run at startup when due."
+            : "Automatic checks are off.";
+        } catch (e) {
+          $("automatic").checked = !$("automatic").checked;
+          fail(e);
+        }
+      };
+      $("search").oninput = nav;
+      $("form").onsubmit = (e) => {
+        e.preventDefault();
+        run(request());
+      };
+      $("tryQuality").onclick = () =>
+        run({ command: "quality", arguments: { demo: true, output: "results/quality-demo-" + date() } });
+      $("airway").onclick = () => {
+        choose(
+          catalog.find((t) => t.name === "get"),
+          { source: "GSE52778" },
+        );
+        run(request());
+      };
+      $("try").onclick = () =>
+        run({ command: "analyze", arguments: { demo: true, output: "results/example-" + date() } });
+      $("clear").onclick = () => choose(active);
+      $("save").onclick = () => {
+        if ($("form").reportValidity())
+          download(
+            new Blob([JSON.stringify(request(), null, 2)], { type: "application/json" }),
+            active.name + ".json",
+          );
+      };
+      for (let i = 0; i < 12; i++) {
+        const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute(
+          "d",
+          "M0 " +
+            (120 + i * 4) +
+            " Q120 " +
+            (-35 + i * 4) +
+            " 190 " +
+            (50 + i * 4) +
+            " T380 " +
+            (10 + i * 5),
+        );
+        $("waves").append(p);
+      }
+      (async () => {
+        const data = await api("catalog");
+        catalog = data.tools;
+        $("automatic").checked = data.automatic;
+        $("lastCheck").textContent = data.last_check
+          ? "Most recent automatic check · " + data.last_check
+          : "Optional checks contact nf-core for release metadata. No study files are sent.";
+        $("version").textContent =
+          "biowzrd " +
+          data.version +
+          " · " +
+          catalog.length +
+          " tools · Files stay in your workspace unless you choose a network tool.";
+        $("location").textContent = data.workspace;
+        choose(catalog.find((t) => t.name === "sensitivity"));
+        await poll();
+      })();
+    </script>
+  </body>
+</html>
