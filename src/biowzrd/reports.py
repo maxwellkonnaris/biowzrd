@@ -84,6 +84,12 @@ def verify(directory):
 
 
 def study(directory, output, samples=None, key="Run", hash_inputs=False):
+    parts = study_parts(directory, samples, key, hash_inputs)
+    with workdir(output) as root:
+        return save(root, *parts)
+
+
+def study_parts(directory, samples=None, key="Run", hash_inputs=False):
     index = {}
     if samples:
         for row in tables.rows(samples, [key]):
@@ -99,63 +105,67 @@ def study(directory, output, samples=None, key="Run", hash_inputs=False):
         raise ValueError(
             f"Run IDs must match. Reads without metadata {sorted(names - index.keys())[:10]}, metadata without reads {sorted(index.keys() - names)[:10]}"
         )
-    with workdir(output) as root:
-        metrics = []
-        sources = []
-        seen = set()
-        for entry in entries:
-            name = entry["Accession"]
-            paths = [Path(entry[field]) for field in ("Fastq1", "Fastq2") if entry[field]]
-            before = [p.stat() for p in paths]
-            for stat in before:
-                identity = (stat.st_dev, stat.st_ino)
-                if stat.st_ino and identity in seen:
-                    raise ValueError(f"Repeated physical input file at {name}")
-                seen.add(identity)
-            stats = reads.summarize(*paths)
-            metrics.append({"Run": name, "layout": "paired" if len(paths) == 2 else "single", **stats})
-            for p, stat in zip(paths, before):
-                digest = reads.fingerprint(p) if hash_inputs else ""
-                after = p.stat()
-                if (stat.st_size, stat.st_mtime_ns, stat.st_ino) != (
-                    after.st_size,
-                    after.st_mtime_ns,
-                    after.st_ino,
-                ):
-                    raise ValueError(f"Input changed during scan: {p}")
-                sources.append({"Run": name, "file": p.name, "bytes": stat.st_size, "sha256": digest})
-        sections = {"runs": metrics, "files": sources}
-        if samples:
-            joined = []
-            for rec in metrics:
-                meta = index[rec["Run"]]
-                joined.append({**rec, **{"meta." + k: v for k, v in meta.items() if k != key}})
-            sections["joined"] = joined
-        total = sum(r["reads"] for r in metrics)
-        summary = {
-            "runs": len(metrics),
-            "files": len(sources),
-            "reads": total,
-            "bases": sum(r["bases"] for r in metrics),
-        }
-        notes = [
-            "Read counts include both mates. Q30 assumes Phred+33. GC uses A, C, G and T only.",
-            "Structural checks cannot establish sample identity or biological suitability.",
-        ]
-        if samples:
-            notes.append("The joined table includes sample metadata. Review before sharing.")
-        return save(
-            root,
-            "study",
-            "Read quality",
-            summary,
-            sections,
-            notes,
-            {"hash_inputs": hash_inputs, "key": key},
-        )
+    metrics = []
+    sources = []
+    seen = set()
+    for entry in entries:
+        name = entry["Accession"]
+        paths = [Path(entry[field]) for field in ("Fastq1", "Fastq2") if entry[field]]
+        before = [p.stat() for p in paths]
+        for stat in before:
+            identity = (stat.st_dev, stat.st_ino)
+            if stat.st_ino and identity in seen:
+                raise ValueError(f"Repeated physical input file at {name}")
+            seen.add(identity)
+        stats = reads.summarize(*paths)
+        metrics.append({"Run": name, "layout": "paired" if len(paths) == 2 else "single", **stats})
+        for p, stat in zip(paths, before):
+            digest = reads.fingerprint(p) if hash_inputs else ""
+            after = p.stat()
+            if (stat.st_size, stat.st_mtime_ns, stat.st_ino) != (
+                after.st_size,
+                after.st_mtime_ns,
+                after.st_ino,
+            ):
+                raise ValueError(f"Input changed during scan: {p}")
+            sources.append({"Run": name, "file": p.name, "bytes": stat.st_size, "sha256": digest})
+    sections = {"runs": metrics, "files": sources}
+    if samples:
+        joined = []
+        for rec in metrics:
+            meta = index[rec["Run"]]
+            joined.append({**rec, **{"meta." + k: v for k, v in meta.items() if k != key}})
+        sections["joined"] = joined
+    total = sum(r["reads"] for r in metrics)
+    summary = {
+        "runs": len(metrics),
+        "files": len(sources),
+        "reads": total,
+        "bases": sum(r["bases"] for r in metrics),
+    }
+    notes = [
+        "Read counts include both mates. Q30 assumes Phred+33. GC uses A, C, G and T only.",
+        "Structural checks cannot establish sample identity or biological suitability.",
+    ]
+    if samples:
+        notes.append("The joined table includes sample metadata. Review before sharing.")
+    return (
+        "study",
+        "Read quality",
+        summary,
+        sections,
+        notes,
+        {"hash_inputs": hash_inputs, "key": key},
+    )
 
 
 def audit(table, output, key=None):
+    parts = audit_parts(table, key)
+    with workdir(output) as root:
+        return save(root, *parts)
+
+
+def audit_parts(table, key=None):
     from collections import Counter
 
     counts = {}
@@ -198,18 +208,16 @@ def audit(table, output, key=None):
     summary = {"records": n, "columns": len(metrics), "blank_cells": sum(x["blank"] for x in metrics)}
     if key:
         summary.update(duplicate_keys=duplicates, blank_keys=blank)
-    with workdir(output) as root:
-        return save(
-            root,
-            "audit",
-            "Metadata audit",
-            summary,
-            {"columns": metrics},
-            [
-                "Only blank or whitespace-only fields count as missing. Key checks trim surrounding spaces. Duplicate counts exclude first occurrences."
-            ],
-            {"key": key},
-        )
+    return (
+        "audit",
+        "Metadata audit",
+        summary,
+        {"columns": metrics},
+        [
+            "Only blank or whitespace-only fields count as missing. Key checks trim surrounding spaces. Duplicate counts exclude first occurrences."
+        ],
+        {"key": key},
+    )
 
 
 def fastp_summary(directory, output):

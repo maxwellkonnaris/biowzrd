@@ -21,6 +21,12 @@ def analyze(
     key="Sample",
     pca=False,
 ):
+    parts = count_parts(path, minimum, distances, pseudocount, metadata, group, key, pca)
+    with workdir(output) as root:
+        return save(root, *parts)
+
+
+def count_parts(path, minimum, distances, pseudocount, metadata, group, key, pca, comparison=None):
     if minimum < 1 or (pseudocount is not None and (not math.isfinite(pseudocount) or pseudocount <= 0)):
         raise ValueError("Minimum prevalence and any CLR pseudocount must be positive and finite")
     if bool(group) != bool(metadata) or (group and group == key):
@@ -134,6 +140,15 @@ def analyze(
         notes.append(
             "Group summaries weight each sample equally and do not adjust for covariates or repeated measurements."
         )
+    if comparison:
+        from .workflow import compare
+
+        results, details, explanation = compare(features, samples, logs, lookup, **comparison)
+        sections = {"contrast": results, "global_test": [details], **sections}
+        notes[1] = (
+            "Diversity and fraction summaries are descriptive. Group tests concern relative composition only."
+        )
+        notes.extend(explanation)
     if distances:
         pairs = len(samples) * (len(samples) - 1) // 2
         if not pairs or pairs * len(features) > 50000000:
@@ -188,23 +203,19 @@ def analyze(
             + ("CLR values." if logs else "relative fractions.")
             + " Axis signs are arbitrary and tied components may rotate."
         )
-    with workdir(output) as root:
-        return save(
-            root,
-            "counts",
-            "Feature counts",
-            dict(
-                samples=len(samples),
-                features=len(data),
-                excluded=len(seen) - len(data),
-                counts=sum(totals),
-            ),
-            sections,
-            notes,
-            dict(
-                min_samples=minimum, pseudocount=pseudocount, group=group, distances=distances, pca=pca
-            ),
-        )
+    return (
+        "counts",
+        "Feature counts",
+        dict(
+            samples=len(samples),
+            features=len(data),
+            excluded=len(seen) - len(data),
+            counts=sum(totals),
+        ),
+        sections,
+        notes,
+        dict(min_samples=minimum, pseudocount=pseudocount, group=group, distances=distances, pca=pca),
+    )
 
 
 def combine(manifest, target, feature="feature", value="count", fill_zero=False):

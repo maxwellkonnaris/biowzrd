@@ -14,12 +14,14 @@ from . import (
     __version__,
     archives,
     automation,
+    importers,
     inspectors,
     matrix,
     reads,
     reports,
     tables,
     tools,
+    workflow,
 )
 
 
@@ -62,6 +64,61 @@ def parser():
     def threads(c):
         c.add_argument("-t", "--threads", type=positive, default=1, help="Worker threads (default: 1)")
 
+    c = cmd("workbench", "Open the complete local tool catalog in a browser.")
+    c.add_argument("--workspace", type=Path, default=Path.cwd())
+    c.add_argument("--no-browser", action="store_true")
+    c.add_argument("--port", type=int, default=0)
+    c = cmd(
+        "analyze",
+        "Combine counts, sample metadata, read quality and optional group tests in one report.",
+        "--demo -o example-study",
+    )
+    c.add_argument("--counts", type=Path, help="Feature rows and one integer count column per sample")
+    c.add_argument(
+        "--metadata", type=Path, help="One row per sample, with IDs matching the count columns"
+    )
+    c.add_argument("--directory", type=Path, help="FASTQ folder with basenames matching sample IDs")
+    c.add_argument("--key", default="Sample", help="Sample ID column")
+    c.add_argument("--group", help="Column defining the groups in your sample sheet")
+    c.add_argument("--case", help="Group of interest for a two-group comparison")
+    c.add_argument("--control", help="Reference group")
+    c.add_argument("--pair", help="Optional subject ID column for paired comparisons")
+    c.add_argument("--pseudocount", type=float, help="Positive offset for CLR and group tests")
+    c.add_argument(
+        "--min-samples",
+        type=positive,
+        default=1,
+        help="Minimum samples with a nonzero count per feature",
+    )
+    c.add_argument(
+        "--distances", action="store_true", help="Bray–Curtis, Jaccard and optional Aitchison distances"
+    )
+    c.add_argument("--pca", action="store_true", help="Principal components with NumPy")
+    c.add_argument("--hash-inputs", action="store_true", help="Record SHA-256 for each read file")
+    c.add_argument(
+        "--permutations", type=positive, default=999, help="Maximum assignments for group tests"
+    )
+    c.add_argument("--seed", type=positive, default=42)
+    c.add_argument("--demo", action="store_true", help="Use synthetic data instead of your files")
+    out(c)
+    c = cmd("cells", "Summarize a 10x sparse matrix and optionally sum counts by biological sample.")
+    c.add_argument(
+        "directory",
+        type=Path,
+        help="Folder with matrix.mtx, features.tsv and barcodes.tsv, optionally gzipped",
+    )
+    c.add_argument("--metadata", type=Path, help="Optional barcode to sample mapping")
+    c.add_argument("--key", default="Barcode")
+    c.add_argument("--sample", default="Sample", help="Sample ID column")
+    out(c)
+    c = cmd("featurecounts", "Convert an integer featureCounts export into a count matrix.")
+    c.add_argument("path", type=Path)
+    out(c)
+    c = cmd("enrich", "Test feature-set overrepresentation with a supplied universe.")
+    c.add_argument("selected", type=Path, help="Selected IDs, one per line without header")
+    c.add_argument("background", type=Path, help="All eligible tested IDs, one per line without header")
+    c.add_argument("sets", type=Path, help="Tab-delimited GMT gene sets")
+    out(c)
     c = cmd("demo", "Run a self-contained paired-read and metadata example.", "--output example")
     c.add_argument("-o", "--output", type=Path, help="Keep example files in a new directory.")
     cmd("doctor", "Report optional executables and Python modules as JSON.")
@@ -318,6 +375,13 @@ def demo(folder):
 
 def dispatch(a):
     cmd = a.command
+    if cmd == "workbench":
+        from .workbench import serve
+
+        return serve(a.workspace, a.no_browser, a.port)
+    if cmd in ("analyze", "cells", "featurecounts", "enrich"):
+        fn = workflow.analyze if cmd == "analyze" else getattr(importers, cmd)
+        return fn(**{k: v for k, v in vars(a).items() if k not in ("command", "json")})
     if cmd == "discover":
         count = tables.write_rows(a.output, archives.discover(a.source, a.terms, a.limit))
         return {"rows": count, "output": str(a.output), "limit_reached": count == a.limit}
@@ -440,9 +504,13 @@ def run_one(args):
             }
         return 0, result
     except ImportError as e:
-        extra = {"tree": "tree", "tokenize": "ml", "embed": "embeddings", "counts": "analysis"}.get(
-            command
-        )
+        extra = {
+            "tree": "tree",
+            "tokenize": "ml",
+            "embed": "embeddings",
+            "counts": "analysis",
+            "analyze": "analysis",
+        }.get(command)
         return 2, dict(
             code="missing_dependency", message=f"{e}. Install the [{extra}] extra." if extra else str(e)
         )
@@ -529,4 +597,16 @@ def main(argv=None):
 
 
 def entrypoint():
-    raise SystemExit(main())
+    if len(sys.argv) != 1:
+        raise SystemExit(main())
+    if getattr(sys, "frozen", False) or sys.argv[0].lower().endswith(".pyz"):
+        app = Path(sys.executable if getattr(sys, "frozen", False) else sys.argv[0]).resolve()
+        folder = app.parent / "biowzrd-workspace"
+        try:
+            if folder.is_symlink():
+                raise ValueError("Choose a regular workspace directory")
+            folder.mkdir(exist_ok=True)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"{e}. Move biowzrd to a writable project folder.") from e
+        raise SystemExit(main(["workbench", "--workspace", str(folder)]))
+    raise SystemExit(main(["workbench"]))

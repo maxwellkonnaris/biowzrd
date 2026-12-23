@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>biowzrd · Workbench</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        background: #f4f6f8;
+        color: #182e40;
+        --teal: #07695f;
+        --muted: #52677a;
+        --line: #d9e1e7;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        background: white;
+        border: 1px solid #cad6df;
+        border-radius: 8px;
+        padding: 9px 15px;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      button:hover {
+        background: #eef5f5;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      button.primary {
+        background: var(--teal);
+        border-color: var(--teal);
+        color: white;
+      }
+      button.primary:hover {
+        background: #03524c;
+      }
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        background: #122c3c;
+        width: 250px;
+        color: white;
+        display: flex;
+        flex-direction: column;
+        padding: 20px 14px 0;
+        z-index: 3;
+      }
+      .brand {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        font-size: 25px;
+        font-weight: 700;
+        letter-spacing: -1px;
+        padding: 0 8px;
+        margin-bottom: 19px;
+      }
+      aside input {
+        width: 100%;
+        background: #1d3b4c;
+        border: 1px solid #3f5c6a;
+        color: white;
+      }
+      aside input::placeholder {
+        color: #bdd0da;
+      }
+      nav {
+        overflow: auto;
+        padding: 0 3px 22px 0;
+        margin-top: 6px;
+        scrollbar-color: #416576 transparent;
+        scrollbar-width: thin;
+      }
+      nav button {
+        display: block;
+        background: none;
+        color: #dce9ef;
+        text-align: left;
+        border: 0;
+        padding: 7px 11px;
+        font-weight: 450;
+        width: 100%;
+        margin: 2px 0;
+      }
+      nav button.active,
+      nav button:hover {
+        background: #245455;
+        color: #abf8e1;
+      }
+      nav button.active {
+        box-shadow: inset 3px 0 #67d5b9;
+        font-weight: 650;
+      }
+      nav h3,
+      .eyebrow {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 1.4px;
+        color: #98b6c8;
+        margin: 21px 10px 6px;
+      }
+      main {
+        margin-left: 250px;
+      }
+      header,
+      .bar,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      .bar {
+        justify-content: space-between;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid var(--line);
+        padding: 14px 4vw;
+        font-size: 13px;
+      }
+      #location {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--muted);
+        direction: ltr;
+        text-align: left;
+        flex: 1;
+      }
+      #status {
+        white-space: nowrap;
+        color: var(--teal);
+        font-weight: 600;
+      }
+      #status:before {
+        content: "";
+        display: inline-block;
+        background: #159178;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 7px;
+      }
+      article {
+        max-width: 1090px;
+        margin: auto;
+        padding: 34px 4vw 65px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(26px, 3vw, 36px);
+        letter-spacing: -1.25px;
+        line-height: 1.24;
+        margin: 4px 0 8px;
+      }
+      h2 {
+        font-size: 18px;
+        letter-spacing: -0.3px;
+      }
+      p,
+      small {
+        color: var(--muted);
+      }
+      .eyebrow {
+        color: var(--teal);
+        margin: 0;
+        font-weight: 700;
+      }
+      #example {
+        background: #e0f3ed;
+        border: 1px solid #b9e5d9;
+        position: relative;
+        overflow: hidden;
+      }
+      #example svg {
+        position: absolute;
+        inset: auto 0 0 auto;
+        height: 100%;
+        pointer-events: none;
+        opacity: 0.45;
+      }
+      #example .bar {
+        position: relative;
+      }
+      #example button {
+        flex-shrink: 0;
+      }
+      section,
+      form {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 22px 25px;
+        margin-top: 21px;
+      }
+      form {
+        padding: 0;
+        overflow: hidden;
+      }
+      #fields,
+      form footer {
+        padding: 21px 25px;
+      }
+      form footer {
+        border-top: 1px solid var(--line);
+        background: #fafbfc;
+        flex-wrap: wrap;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 17px;
+        margin-top: 17px;
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      input,
+      textarea,
+      select {
+        border: 1px solid #bdccd6;
+        border-radius: 7px;
+        background: white;
+        min-width: 0;
+        width: 100%;
+        padding: 9px 11px;
+        font-size: 14px;
+        font-weight: 400;
+      }
+      input[type="checkbox"] {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--teal);
+      }
+      label .row {
+        margin: 6px 0 2px;
+      }
+      label .row button {
+        color: var(--teal);
+        background: #f7fafa;
+        padding: 9px 11px;
+      }
+      small {
+        display: block;
+        font-weight: 400;
+        font-size: 12px;
+        margin-top: 4px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 630;
+        color: var(--teal);
+      }
+      details {
+        border-top: 1px solid var(--line);
+        margin-top: 19px;
+        padding-top: 14px;
+      }
+      #warning,
+      #error {
+        color: #883819;
+        background: #fff2e2;
+        border-radius: 8px;
+        padding: 12px;
+        margin: 15px 0;
+        overflow-wrap: anywhere;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 13px;
+        max-height: 360px;
+        overflow: auto;
+        background: #f4f6f8;
+        padding: 12px;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        width: min(580px, 95vw);
+        padding: 20px;
+        color: inherit;
+      }
+      dialog::backdrop {
+        background: #112a3c80;
+      }
+      #listing {
+        margin-top: 12px;
+        overflow: auto;
+        max-height: 55vh;
+      }
+      #listing button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        overflow-wrap: anywhere;
+      }
+      #listing button span {
+        float: right;
+        color: var(--teal);
+      }
+      #where {
+        overflow-wrap: anywhere;
+        margin: 14px 0;
+      }
+      #preview {
+        width: 95vw;
+        max-width: 1450px;
+        height: 95vh;
+      }
+      iframe {
+        width: 100%;
+        height: calc(100% - 52px);
+        border: 1px solid var(--line);
+        margin-top: 10px;
+      }
+      #exports {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        max-height: 180px;
+        overflow: auto;
+      }
+      #exports button {
+        padding: 6px 10px;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      #results p {
+        overflow-wrap: anywhere;
+        margin: 8px 0;
+      }
+      #menu,
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 950px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        #example .bar {
+          align-items: start;
+          flex-direction: column;
+        }
+        #example svg {
+          display: none;
+        }
+      }
+      @media (max-width: 760px) {
+        aside {
+          display: none;
+          width: min(330px, 90vw);
+          box-shadow: 0 0 0 100vmax #183b4677;
+        }
+        aside.show {
+          display: flex;
+        }
+        main {
+          margin: 0;
+        }
+        #menu {
+          display: block !important;
+        }
+        article {
+          padding: 22px 4vw;
+        }
+        section,
+        #fields,
+        form footer {
+          padding: 17px;
+        }
+        header {
+          flex-wrap: wrap;
+        }
+        #location {
+          order: 4;
+          flex-basis: 100%;
+        }
+        #results .bar,
+        footer.bar {
+          align-items: start;
+          flex-direction: column;
+        }
+        .row {
+          flex-wrap: wrap;
+        }
+        label .row {
+          flex-wrap: nowrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside id="rail">
+      <div class="brand">
+        <svg
+          width="34"
+          height="34"
+          viewBox="0 0 36 36"
+          fill="none"
+          stroke="#7ce4c7"
+          stroke-width="3"
+          stroke-linecap="round"
+        >
+          <path d="M6 3C6 21 30 15 30 33M30 3C30 21 6 15 6 33" />
+          <path stroke-width="2" d="M7 7H29M11 12H25M11 24H25M7 29H29" /></svg
+        >biowzrd
+      </div>
+      <input type="search" id="search" aria-label="Search tools" placeholder="Search tools" />
+      <nav id="nav"></nav>
+    </aside>
+    <main>
+      <header>
+        <button id="menu">Tools</button><strong id="status">Local workspace</strong>
+        <div id="location"></div>
+        <button id="history">Runs (0)</button>
+      </header>
+      <article>
+        <div class="eyebrow" id="category"></div>
+        <h1 id="title">Workbench</h1>
+        <p id="description"></p>
+        <div id="error" role="alert" hidden></div>
+        <section id="example" hidden>
+          <svg viewBox="0 0 360 110" fill="none" stroke="#70bda6" id="waves"></svg>
+          <div class="bar">
+            <div>
+              <h2>Explore an example study</h2>
+              <p>8 samples · paired reads · 2 groups · 4 features</p>
+            </div>
+            <button id="try">Run example →</button>
+          </div>
+        </section>
+        <section id="results" hidden aria-live="polite">
+          <div class="bar">
+            <h2 id="outcome"></h2>
+            <button class="primary" id="view" hidden>Open report ↗</button>
+          </div>
+          <p id="message"></p>
+          <div id="exports"></div>
+          <details>
+            <summary>Result JSON</summary>
+            <pre id="json"></pre>
+          </details>
+        </section>
+        <form id="form" hidden>
+          <div id="fields"></div>
+          <footer class="bar">
+            <div class="row">
+              <button type="button" id="save">Save request</button
+              ><button type="button" id="clear">Reset</button>
+            </div>
+            <button class="primary" id="submit">Run analysis →</button>
+          </footer>
+        </form>
+        <small id="version"></small>
+      </article>
+    </main>
+    <dialog id="picker">
+      <div class="bar">
+        <h2 id="pickerTitle">Workspace</h2>
+        <button id="close">Close</button>
+      </div>
+      <p id="where"></p>
+      <div class="row" id="folderActions">
+        <button id="back">Up a folder</button><button id="use">Use this folder</button>
+      </div>
+      <div id="listing"></div>
+    </dialog>
+    <dialog id="preview">
+      <div class="bar">
+        <h2>Study report</h2>
+        <button id="dismiss">Close report</button>
+      </div>
+      <iframe id="report" title="Analysis report" sandbox="allow-scripts allow-downloads"></iframe>
+    </dialog>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        el = (tag, txt, cls) => {
+          const n = document.createElement(tag);
+          if (txt != null) n.textContent = txt;
+          if (cls) n.className = cls;
+          return n;
+        },
+        button = (t, fn) => {
+          const n = el("button", t);
+          n.type = "button";
+          n.onclick = fn;
+          return n;
+        };
+      const key = location.hash.slice(1) || sessionStorage.getItem("biowzrd");
+      sessionStorage.setItem("biowzrd", key);
+      history.replaceState(null, "", location.pathname);
+      let catalog = [],
+        active,
+        inputs = {},
+        jobs = [],
+        chosen,
+        folder = "",
+        target,
+        timer,
+        previewUrl;
+      const groups = {
+        Analysis: "analyze counts cells enrich featurecounts combine tree",
+        "Find public data": "search discover runs download pubmed mgnify mgrast kegg hmp",
+        "Reads & quality": "study inspect validate inventory qc fastp-report kmers profile counts-16s",
+        "Sample sheets": "audit prepare check merge manifest",
+        "Models & utilities": "tokenize embed verify doctor theme studio demo",
+      };
+      const names = {
+        analyze: "Study analysis",
+        counts: "Feature counts",
+        cells: "Single-cell QC",
+        enrich: "Set enrichment",
+        featurecounts: "Import featureCounts",
+        combine: "Combine tables",
+        study: "Read quality",
+        search: "Search ENA",
+        discover: "Search GEO & SRA",
+        runs: "Run accessions",
+        doctor: "Check installation",
+        qc: "Filter with fastp",
+        inventory: "Read inventory",
+        validate: "Validate FASTQ",
+        inspect: "Inspect a file",
+        verify: "Verify results",
+        "fastp-report": "Filtering reports",
+        tree: "Prune a tree",
+        "counts-16s": "Single-end 16S",
+        profile: "Microbial profiles",
+        kmers: "Count k-mers",
+        audit: "Metadata audit",
+        pubmed: "PubMed",
+        mgnify: "MGnify",
+        mgrast: "MG-RAST",
+        kegg: "KEGG",
+        hmp: "HMP",
+        studio: "Export Studio",
+        demo: "Quick demo",
+        embed: "Embed table rows",
+        tokenize: "Train tokenizer",
+      };
+      const title = (x) => names[x] || x.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()),
+        category = (x) => Object.keys(groups).find((g) => groups[g].split(" ").includes(x)) || "More tools";
+      const date = () => new Date().toISOString().replace(/\D/g, "").slice(0, 17);
+      function fail(e) {
+        $("error").hidden = false;
+        $("error").textContent = e.message;
+        $("error").scrollIntoView({ block: "nearest" });
+      }
+      window.addEventListener("unhandledrejection", (e) => fail(e.reason));
+      async function api(path, data, blob = false) {
+        const res = await fetch("/api/" + path, {
+          headers: { "X-Biowzrd": key, "Content-Type": "application/json" },
+          method: data ? "POST" : "GET",
+          body: data ? JSON.stringify(data) : undefined,
+        });
+        if (!res.ok) throw Error((await res.json()).error);
+        return blob ? res.blob() : res.json();
+      }
+      function nav() {
+        const q = $("search").value.toLowerCase();
+        $("nav").replaceChildren();
+        for (const g of Object.keys(groups)) {
+          const tools = groups[g]
+            .split(" ")
+            .map((x) => catalog.find((t) => t.name === x))
+            .filter((t) => t && [title(t.name), t.description, t.name].join(" ").toLowerCase().includes(q));
+          if (!tools.length) continue;
+          $("nav").append(el("h3", g));
+          for (const t of tools) {
+            const n = button(title(t.name), () => choose(t));
+            n.title = t.description;
+            n.dataset.command = t.name;
+            if (t === active) n.className = "active";
+            $("nav").append(n);
+          }
+        }
+      }
+      function control(k, s, required, init) {
+        const label = el("label"),
+          path = (s.items || s).format === "path",
+          box = el(s.enum ? "select" : s.type === "array" ? "textarea" : "input");
+        box.id = "field-" + k;
+        inputs[k] = box;
+        box.required = required;
+        const name =
+          {
+            counts: "Count matrix",
+            directory: "Input folder",
+            output: "Save to",
+            key: "ID column",
+            pca: "PCA",
+            metadata: "Sample sheet",
+            group: "Group column",
+            case: "Case label",
+            control: "Control label",
+            pair: "Pair ID column",
+            hash_inputs: "Hash read files",
+            pseudocount: "CLR pseudocount",
+            demo: "Use example data",
+          }[k] || k.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+        const row = el("div", null, "row");
+        row.append(box);
+        label.append(row);
+        if (s.type === "boolean") {
+          box.type = "checkbox";
+          box.checked = Boolean(init ?? s.default);
+          row.append(document.createTextNode(name));
+        } else {
+          label.prepend(document.createTextNode(name + (required ? " *" : "")));
+          if (s.enum) {
+            if (!required) box.append(new Option("Choose…", ""));
+            for (const item of s.enum) box.append(new Option(item, item));
+          }
+          if (["integer", "number"].includes(s.type)) {
+            box.type = "number";
+            box.step = s.type === "integer" ? "1" : "any";
+            if (s.minimum) box.min = s.minimum;
+          }
+          if (s.type === "array") box.placeholder = "One value per line";
+          else if (path) box.placeholder = "Workspace path";
+          let v = init ?? s.default;
+          if (v != null) box.value = Array.isArray(v) ? v.join("\n") : v;
+          if (path && k !== "output") row.append(button("Browse", () => browse(box)));
+        }
+        if (s.description) label.append(el("small", s.description));
+        return label;
+      }
+      function choose(t, values = {}) {
+        active = t;
+        inputs = {};
+        $("rail").classList.remove("show");
+        $("error").hidden = $("results").hidden = true;
+        $("example").hidden = t.name !== "analyze";
+        $("form").hidden = false;
+        nav();
+        $("category").textContent = category(t.name) + " / " + t.name;
+        $("title").textContent = title(t.name);
+        $("description").textContent = t.description;
+        const fields = $("fields");
+        fields.replaceChildren();
+        if (t.network || t.external) {
+          const note = el(
+            "p",
+            [
+              t.network ? "This tool can contact a public service. Review your inputs before running." : "",
+              t.external ? "Requires separately installed software. See Check installation." : "",
+            ].join(" "),
+          );
+          note.id = "warning";
+          fields.append(note);
+        }
+        const spec = t.inputSchema,
+          analysis = t.name === "analyze",
+          sections = analysis
+            ? {
+                "Study files": ["counts", "metadata", "directory", "output"],
+                "Groups & paired comparisons": ["key", "group", "case", "control", "pair", "pseudocount"],
+                "Analysis options": [
+                  "distances",
+                  "pca",
+                  "min_samples",
+                  "hash_inputs",
+                  "permutations",
+                  "seed",
+                  "demo",
+                ],
+              }
+            : { Parameters: Object.keys(spec.properties) };
+        for (const [i, [name, keys]] of Object.entries(Object.entries(sections))) {
+          const block = el(+i ? "details" : "div");
+          block.append(el(+i ? "summary" : "h2", keys.length ? name : "No inputs required"));
+          if (+i && keys.some((k) => values[k] != null)) block.open = true;
+          const grid = el("div", null, "grid");
+          for (const k of keys) {
+            let v = values[k];
+            if (k === "output" && v == null) {
+              const dir =
+                "analyze cells study audit counts enrich fastp-report qc kmers profile counts-16s demo download hmp"
+                  .split(" ")
+                  .includes(t.name);
+              const ext =
+                { tree: ".nwk", theme: ".R", studio: ".html", tokenize: ".json" }[t.name] || ".tsv";
+              v = "results/" + t.name + "-" + date() + (dir ? "" : ext);
+            }
+            grid.append(control(k, spec.properties[k], spec.required.includes(k), v));
+          }
+          block.append(grid);
+          fields.append(block);
+        }
+        $("submit").textContent = analysis ? "Run analysis →" : "Run tool →";
+        window.scrollTo(0, 0);
+      }
+      function request() {
+        const args = {};
+        for (const [k, box] of Object.entries(inputs)) {
+          const s = active.inputSchema.properties[k],
+            v = box.value.trim();
+          if (s.type === "boolean") {
+            if (box.checked) args[k] = true;
+          } else if (v !== "")
+            args[k] =
+              s.type === "array"
+                ? v.split(/\s*\n\s*/)
+                : ["integer", "number"].includes(s.type)
+                  ? Number(v)
+                  : v;
+        }
+        return { command: active.name, arguments: args };
+      }
+      function download(blob, name) {
+        const a = el("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      }
+      async function run(req) {
+        const allow = req.arguments.execute === true;
+        if (allow && !confirm("Start this file transfer? This may download a large dataset.")) return;
+        $("error").hidden = true;
+        const res = await api("run", { request: req, allow_transfer: allow });
+        chosen = res.id;
+        await poll();
+        $("results").scrollIntoView({ block: "nearest" });
+      }
+      async function poll() {
+        clearTimeout(timer);
+        jobs = await api("jobs");
+        $("history").textContent = "Runs (" + jobs.length + ")";
+        const busy = jobs[0]?.state === "running";
+        $("try").disabled = $("submit").disabled = busy;
+        if (busy) timer = setTimeout(poll, 650);
+        const job = jobs.find((j) => j.id === chosen);
+        if (job && job.command === active.name) show(job);
+      }
+      function show(j) {
+        $("results").hidden = false;
+        $("outcome").textContent = title(j.command) + " · " + j.state;
+        $("view").hidden = !j.files?.includes("report.html");
+        $("json").textContent = JSON.stringify(j.result || j.request, null, 2);
+        $("exports").replaceChildren();
+        const data = j.result?.result;
+        $("message").textContent =
+          j.result?.error?.message ||
+          (data?.directory && data.directory.replace($("location").textContent, ".")) ||
+          data?.output ||
+          (data ? JSON.stringify(data) : "Working locally. Keep biowzrd running.");
+        const get = (name) => api("export?id=" + j.id + "&name=" + encodeURIComponent(name), null, true);
+        $("view").onclick = async () => {
+          previewUrl = URL.createObjectURL(new Blob([await get("report.html")], { type: "text/html" }));
+          $("report").src = previewUrl;
+          $("preview").showModal();
+        };
+        for (const f of [...(j.files || [])].sort(
+          (a, b) => Number(a.endsWith(".fq")) - Number(b.endsWith(".fq")),
+        ))
+          $("exports").append(button(f, async () => download(await get(f), f)));
+      }
+      function pick(path) {
+        target.value = target.tagName === "TEXTAREA" && target.value ? target.value + "\n" + path : path;
+        $("picker").close();
+      }
+      async function browse(box, dir = "") {
+        target = box;
+        folder = dir;
+        $("pickerTitle").textContent = "Choose a file or folder";
+        $("where").textContent = dir || "Workspace";
+        $("folderActions").hidden = false;
+        $("back").disabled = !dir;
+        $("listing").replaceChildren();
+        const data = await api("files?folder=" + encodeURIComponent(dir));
+        for (const item of data.entries) {
+          const path = dir ? dir + "/" + item.name : item.name;
+          const n = button(item.name, () => (item.folder ? browse(box, path) : pick(path)));
+          if (item.folder) n.append(el("span", "Folder ›"));
+          $("listing").append(n);
+        }
+        if (!$("picker").open) $("picker").showModal();
+      }
+      $("history").onclick = () => {
+        $("pickerTitle").textContent = "Session runs";
+        $("where").textContent = jobs.length
+          ? "Select a run to inspect its results and settings."
+          : "No runs yet.";
+        $("folderActions").hidden = true;
+        $("listing").replaceChildren();
+        for (const j of jobs)
+          $("listing").append(
+            button(
+              title(j.command) + " · " + j.state + " · " + (j.request.arguments?.output || j.id),
+              () => {
+                choose(
+                  catalog.find((t) => t.name === j.command),
+                  j.request.arguments,
+                );
+                chosen = j.id;
+                show(j);
+                $("picker").close();
+              },
+            ),
+          );
+        $("picker").showModal();
+      };
+      $("back").onclick = () => browse(target, folder.split("/").slice(0, -1).join("/"));
+      $("use").onclick = () => pick(folder || ".");
+      $("close").onclick = () => $("picker").close();
+      $("dismiss").onclick = () => $("preview").close();
+      $("preview").onclose = () => {
+        $("report").removeAttribute("src");
+        URL.revokeObjectURL(previewUrl);
+      };
+      $("menu").onclick = () => $("rail").classList.add("show");
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("aside,#menu")) $("rail").classList.remove("show");
+      });
+      $("search").oninput = nav;
+      $("form").onsubmit = (e) => {
+        e.preventDefault();
+        run(request());
+      };
+      $("try").onclick = () =>
+        run({ command: "analyze", arguments: { demo: true, output: "results/example-" + date() } });
+      $("clear").onclick = () => choose(active);
+      $("save").onclick = () => {
+        if ($("form").reportValidity())
+          download(
+            new Blob([JSON.stringify(request(), null, 2)], { type: "application/json" }),
+            active.name + ".json",
+          );
+      };
+      for (let i = 0; i < 12; i++) {
+        const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute(
+          "d",
+          "M0 " +
+            (120 + i * 4) +
+            " Q120 " +
+            (-35 + i * 4) +
+            " 190 " +
+            (50 + i * 4) +
+            " T380 " +
+            (10 + i * 5),
+        );
+        $("waves").append(p);
+      }
+      (async () => {
+        const data = await api("catalog");
+        catalog = data.tools;
+        $("version").textContent =
+          "biowzrd " +
+          data.version +
+          " · " +
+          catalog.length +
+          " tools · Files stay in your workspace unless you choose a network tool.";
+        $("location").textContent = data.workspace;
+        choose(catalog.find((t) => t.name === "analyze"));
+        await poll();
+      })();
+    </script>
+  </body>
+</html>

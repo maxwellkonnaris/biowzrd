@@ -23,7 +23,7 @@ class Parser(argparse.ArgumentParser):
 
 def commands(root):
     group = next(a for a in root._actions if isinstance(a, argparse._SubParsersAction))
-    return {k: v for k, v in group.choices.items() if k not in ("schema", "request")}
+    return {k: v for k, v in group.choices.items() if k not in ("schema", "request", "workbench")}
 
 
 def definition(name, parser):
@@ -40,6 +40,17 @@ def definition(name, parser):
         elif action.type is int or getattr(action.type, "__name__", "") == "positive":
             kind = "integer"
         item = {"type": kind}
+        if action.type is Path or (name, action.dest) in {
+            ("merge", "read"),
+            ("merge", "sample"),
+            ("manifest", "run"),
+            ("manifest", "study"),
+            ("tree", "tree"),
+            ("tree", "keep"),
+            ("embed", "model"),
+            ("embed", "table"),
+        }:
+            item["format"] = "path"
         if kind == "integer":
             item["minimum"] = 1
         if action.choices:
