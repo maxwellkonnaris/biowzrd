@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "biowzrd"
-version = "0.3.0rc1"
+version = "0.4.0rc1"
 description = "Public sequencing metadata, read integrity checks and portable microbiome analysis tools"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -22,6 +22,7 @@ biowzrd = "biowzrd.cli:main"
 biowzrd-mcp = "biowzrd.mcp_server:main"
 
 [project.optional-dependencies]
+full = ["numpy>=1.23", "biopython>=1.81", "tokenizers>=0.15,<1", "mcp>=1.12,<2", "sentence-transformers>=3"]
 tree = ["biopython>=1.81"]
 analysis = ["numpy>=1.23"]
 mcp = ["mcp>=1.12,<2"]

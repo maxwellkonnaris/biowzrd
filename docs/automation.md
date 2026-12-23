@@ -1,5 +1,15 @@
 # Integrating biowzrd with AI and other software
 
+## Save and reuse a browser job
+
+Choose **Save request** in the workbench to download a JSON job. Run it with **biowzrd request job.json --plan** from the same workspace, review its paths and effects, then remove **--plan** to execute. Planning validates argument types and names only. Change existing destinations before rerunning. To try the complete analysis on generated data, submit this request.
+
+~~~json
+{"command":"analyze","arguments":{"demo":true,"output":"example-cohort"}}
+~~~
+
+Check **ok** at both batch and item level. Use **result.report** for the interactive view and the adjacent **report.json** and TSVs for further analysis. The catalog marks file arguments with **format** equal to **path**. The browser launcher is deliberately excluded from automation.
+
 ## Choose an interface
 
 Use **biowzrd schema** for the JSON catalog or **biowzrd schema counts** for one definition. The downloadable bundle includes the same catalog as **tools.json**. Each tool has a name, description, inputSchema and flags for possible network, file and external-tool use. Tool arguments use the schema's property names, including underscores. Do not infer arguments by parsing help text.
@@ -56,7 +66,7 @@ An ENA or HMP transfer requires both **execute** set to true and **--allow-trans
 Install the optional Python adapter in a dedicated environment. In the extracted package folder run
 
 ~~~sh
-python -m pip install "biowzrd-0.3.0rc1-py3-none-any.whl[mcp]"
+python -m pip install "biowzrd-0.4.0rc1-py3-none-any.whl[mcp]"
 biowzrd-mcp --workspace /absolute/path/to/approved-data
 ~~~
 

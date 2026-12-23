@@ -75,6 +75,8 @@ jobs:
       - name: Test the actual distributions without optional dependencies
         shell: bash
         run: |
+          python dist/biowzrd.pyz analyze --demo -o integrated
+          python dist/biowzrd.pyz verify integrated
           python dist/biowzrd.pyz demo -o example
           python dist/biowzrd.pyz counts example/counts.tsv --distances -o count-report
           python dist/biowzrd.pyz verify count-report
@@ -92,3 +94,42 @@ jobs:
           wheel=(dist/*.whl)
           python -m pip install "${wheel[0]}[test,mcp,analysis]"
           python -m pytest -q -o pythonpath=.
+
+  standalone:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          lfs: false
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: biowzrd
+          path: dist
+      - name: Build and exercise the standalone application
+        shell: bash
+        run: |
+          wheel=(dist/*.whl)
+          python -m pip install "${wheel[0]}[analysis,tree,ml]" "pyinstaller>=6.16,<7"
+          python -m PyInstaller --onefile --name biowzrd --distpath native --collect-data biowzrd --collect-data Bio --hidden-import biowzrd.workbench src/biowzrd/__main__.py
+          native/biowzrd analyze --demo --pca -o native-example
+          native/biowzrd verify native-example
+          native/biowzrd tokenize native-example/S01_R1.fq -o native-model.json
+          native/biowzrd theme -o native-theme.R
+          native/biowzrd schema > native/tools.json
+          cp README.md LICENSE native/
+          cp -r docs native/
+          python -m zipfile -c biowzrd-${{ runner.os }}-${{ runner.arch }}.zip native
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: biowzrd-${{ runner.os }}-${{ runner.arch }}
+          path: biowzrd-*.zip
+          if-no-files-found: error

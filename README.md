@@ -1,10 +1,22 @@
 # biowzrd
 
-Find public studies, check sequencing files and analyze feature counts locally. Use the offline browser app, the command line, Python or an AI client.
+Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 37-tool catalog.
 
-**0.3.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.4.0rc1** · Python 3.10+ · GPL-3.0-only
 
-## Start here
+## Run the complete workbench
+
+Download a standalone archive from [Package and test](https://github.com/maxwellkonnaris/biowzrd/actions/workflows/package.yml) for Linux x64, Windows x64 or Intel macOS. Extract the archive and the ZIP inside it. Open **biowzrd** or **biowzrd.exe** in a writable folder and click **Run example → Open report**. The application creates **biowzrd-workspace** beside the executable. Put study files there, or select an existing project with **biowzrd workbench --workspace my-study**. These prerelease builds are unsigned. GitHub may require sign-in for workflow artifacts.
+
+The universal **biowzrd** artifact also runs from one Python file with Python 3.10 or newer.
+
+~~~sh
+python biowzrd.pyz
+~~~
+
+[Start with the walkthrough](docs/workbench.md) for installation, inputs, statistics and limitations. The standalone app includes PCA, tree and tokenizer support. Some tools require additional executables, models, databases or internet access. Use **Check installation** for a local inventory.
+
+## Other ways to start
 
 | I want to… | First step |
 | --- | --- |
@@ -13,7 +25,7 @@ Find public studies, check sequencing files and analyze feature counts locally. 
 | Search public sequencing archives | Find ENA studies by title or search NCBI GEO and SRA. See [discovery examples](docs/analysis.md#discovery). |
 | Connect a script or AI client | Use the [JSON catalog, batch examples and optional MCP setup](docs/automation.md). |
 
-The standalone browser app includes an interactive example, metadata audit, a single-file FASTQ check, feature-count summaries, row filtering, charts and export. Browser inputs stay local. It accepts UTF-8 CSV, TSV, FASTQ and biowzrd report JSON up to 25 MiB, including gzip files after expansion. Use the CLI for paired reads, large inputs, study searches and advanced analysis.
+The standalone browser app includes an interactive example, metadata audit, a single-file FASTQ check, feature-count summaries, row filtering, charts and export. Browser inputs stay local. It accepts UTF-8 CSV, TSV, FASTQ and biowzrd report JSON up to 25 MiB, including gzip files after expansion. Use the complete workbench or CLI for paired reads, large inputs, study searches and advanced analysis.
 
 ## Try the Python app
 
@@ -30,7 +42,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.3.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.4.0rc1-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~
