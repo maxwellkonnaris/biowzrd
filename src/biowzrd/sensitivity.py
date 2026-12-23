@@ -171,6 +171,8 @@ def pilot(folder, options, inventory):
             if seq in reference or not re.fullmatch("[ACGT]+", seq):
                 raise ValueError("Expected unique ACGT sequences in reference.tsv")
             reference[seq] = r["shared"]
+        if folder and (folder / "reference.tsv").is_file() and not databases:
+            raise ValueError("Provide at least one sequence in reference.tsv")
         datasets = [
             (
                 "Reads",
@@ -183,6 +185,17 @@ def pilot(folder, options, inventory):
         ]
     for dataset, raw, expected, reference in datasets:
         if options["demo"]:
+            if not inventory:
+                inventory.extend(
+                    dict(
+                        sample=s,
+                        available=len(v),
+                        analyzed=len(v),
+                        sampled_out=0,
+                        seed=options["seed"],
+                    )
+                    for s, v in raw.items()
+                )
             databases = {
                 "complete": reference,
                 "partial": dict(list(reference.items())[:-1]),
@@ -421,8 +434,20 @@ def runtime(options):
     return env
 
 
-def decisions(result, status, design):
+def decisions(result, status, design, inventory=()):
     """Descriptive triage. A comparison with a noise reference is not a test."""
+
+    def span(key):
+        values = [r[key] for r in inventory]
+        if not values:
+            return ""
+        return (
+            str(min(values))
+            if min(values) == max(values)
+            else f"{min(values)}–{max(values)}"
+        )
+
+    analyzed, available = span("analyzed"), span("available")
     issues = Counter(
         (r["dataset"], r["step"])
         for r, s in zip(design, status)
@@ -471,6 +496,9 @@ def decisions(result, status, design):
                 step=step,
                 measure=measure,
                 assessment=label,
+                analyzed_per_sample=analyzed,
+                available_per_sample=available,
+                projected_split_noise=r["projected_split_noise"],
                 action=action,
                 noise=noise,
                 samples=top(samples),
@@ -556,7 +584,7 @@ def sensitivity(
     case=None,
     control=None,
     da_draws=128,
-    gamma=0.0,
+    gamma=0.5,
 ):
     opts = dict(
         assay=assay,
@@ -636,6 +664,19 @@ def sensitivity(
             design, matrices, tracking, mappings, errors, truth = pilot(
                 folder, opts, inventory
             )
+        region = {}
+        if (
+            not precomputed and not demo and not (folder / "reference.tsv").is_file()
+        ) or (
+            precomputed
+            and (folder / "ampliseq.tsv").is_file()
+            and not (folder / "counts.tsv").is_file()
+        ):
+            region = amplicons.align_features(design, matrices, mappings)
+            if not region and case:
+                raise ValueError(
+                    "ALDEx3 comparison requires a shared region or reference.tsv"
+                )
         blocks = {}
         for r in records(folder, "blocks.tsv", "dataset sample block"):
             key = r["dataset"], r["sample"]
@@ -650,7 +691,16 @@ def sensitivity(
         ):
             raise ValueError("Missing block for one or more samples")
         status, samples, accuracy = output_rows(design, matrices, errors, truth)
-        result = spread.summarize(design, matrices, blocks, seed, draws)
+        depths = {r["sample"]: r["available"] / r["analyzed"] for r in inventory}
+        result = spread.summarize(
+            design,
+            matrices,
+            blocks,
+            seed,
+            draws,
+            depths,
+            region is not None and (not region or bool(region["features"])),
+        )
         if hashes != pipelines.inventory(source):
             raise ValueError("Input files changed while running")
         cells = []
@@ -668,7 +718,11 @@ def sensitivity(
         )
         sections = dict(
             sampling=inventory,
-            decisions=decisions(result, status, design),
+            decisions=decisions(result, status, design, inventory),
+            shared_regions=[
+                dict(feature=k, sequence=v, start=region["start"], end=region["end"])
+                for k, v in (region or {}).get("features", {}).items()
+            ],
             method_results=methods,
             design=design,
             run_status=status,
@@ -731,6 +785,18 @@ def sensitivity(
         )
         failed = summary["empty"] + summary["failed"]
         warnings = []
+        if region and not region["features"]:
+            warnings.append(
+                "No unambiguous shared features. Check sample_metrics.tsv for unassigned reads."
+            )
+        if region is None:
+            warnings.append(
+                "Warning: No reliable shared forward region of at least 50 bases. Only assigned depth is ranked. Individual matrices retain original features."
+            )
+        if any(r["sampled_out"] for r in inventory):
+            warnings.append(
+                "Verdicts apply to sampled depth. Projected split noise assumes stable composition and linear yield. Re-run at full depth to check the ranking."
+            )
         affected = sum(
             s["status"] != "finished"
             for r, s in zip(design, status)
@@ -752,6 +818,7 @@ def sensitivity(
         summary["warnings"] = warnings
         plot = dict(
             decisions=sections["decisions"],
+            region=[region["start"], region["end"]] if region else [],
             sampling=inventory,
             conclusions=sections.get("conclusions", []),
             effects=[

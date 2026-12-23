@@ -104,8 +104,9 @@ def compare(folder, design, matrices, blocks, case, control, seed, draws, gamma)
         values = [r["mean_log2_effect"] for r in valid]
         pos = sum(v > 0 for v in values)
         neg = sum(v < 0 for v in values)
-        hits = sum(r["p_adj_bh"] < 0.05 for r in valid)
-        if pos and neg:
+        significant = [r["mean_log2_effect"] for r in valid if r["p_adj_bh"] < 0.05]
+        hits = len(significant)
+        if significant and min(significant) < 0 < max(significant):
             verdict = "Direction reverses"
         elif len(valid) != counts[d] or counts[d] < 2:
             verdict = "Incomplete evidence"
