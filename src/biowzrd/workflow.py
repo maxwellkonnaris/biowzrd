@@ -120,10 +120,12 @@ def compare(features, samples, logs, lookup, case, control, pairs, permutations,
 
 def example(root):
     ids = [f"S{i + 1:02}" for i in range(8)]
+    rng = random.Random(2026)
     for name in ids:
-        for mate, bases in enumerate(("ACTGACTG", "CAGTCAGT"), 1):
+        for mate in (1, 2):
+            bases = "".join(rng.choices("ACGT", k=100))
             with tables.output(root / f"{name}_R{mate}.fq") as f:
-                f.write(f"@{name}/{mate}\n{bases}\n+\nIIIIIIII\n")
+                f.write(f"@{name}/{mate}\n{bases}\n+\n{'I' * len(bases)}\n")
     meta, counts = root / "example-samples.tsv", root / "example-counts.tsv"
     tables.write_rows(
         meta,

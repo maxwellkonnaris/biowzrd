@@ -125,6 +125,7 @@ jobs:
           native/biowzrd tokenize native-example/S01_R1.fq -o native-model.json
           native/biowzrd theme -o native-theme.R
           native/biowzrd schema > native/tools.json
+          python -c "import json, pathlib; load = lambda f: json.loads(pathlib.Path(f).read_bytes()); assert load('native/tools.json') == load('dist/tools.json')"
           cp README.md LICENSE native/
           cp -r docs native/
           python -m zipfile -c biowzrd-${{ runner.os }}-${{ runner.arch }}.zip native

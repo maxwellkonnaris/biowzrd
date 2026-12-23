@@ -15,7 +15,7 @@ def read(path):
 def test_demo_integrated(tmp_path):
     out = tmp_path / "result"
     summary = workflow.analyze(out, demo=True, hash_inputs=True)["summary"]
-    assert summary["reads"] == 16 and summary["counts"] == 783
+    assert summary["reads"] == 16 and summary["counts"] == 783 and summary["bases"] == 1600
     assert summary["global_p"] == pytest.approx(2 / 70)
     assert reports.verify(out)["verified"] >= 30
     assert all(len(r["sha256"]) == 64 for r in read(out / "files.tsv"))
@@ -211,3 +211,10 @@ def test_exact_tail_reference():
                         math.comb(k, j) * math.comb(n - k, m - j) for j in range(x, min(k, m) + 1)
                     ) / math.comb(n, m)
                     assert importers.tail(n, k, m, x) == pytest.approx(expected, abs=1e-12)
+
+
+def test_redirected_catalog_is_portable(capsys):
+    assert cli.main(["schema"]) == 0
+    text = capsys.readouterr().out
+    assert text.isascii()
+    assert json.loads(text) == automation.catalog(cli.parser())

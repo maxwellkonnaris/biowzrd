@@ -586,7 +586,7 @@ def main(argv=None):
     if structured:
         print(json.dumps(envelope(command, status, result), allow_nan=False))
     elif not status:
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        print(json.dumps(result, allow_nan=False))
     elif result["code"] == "missing_runs":
         print(json.dumps(result["details"]))
     else:
