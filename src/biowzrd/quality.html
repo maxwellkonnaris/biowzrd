@@ -531,6 +531,9 @@
         rows = (k) => sections.get(k)?.rows || [],
         samples = rows("samples");
       const note = {
+        fingerprints: "Picard comparisons with original group labels and log odds. Check expected relationships and coverage before inferring a sample swap.",
+        controls: "Nonempty negative controls and specimens with counts, by batch. Only matched batches enter the comparison.",
+        blanks: "Features detected in negative controls. Compare detection rates and denominators within each batch. A shared feature can have several explanations.",
         design: "Sample sheet counts for each batch and group, including empty cells.",
         similarity:
           "Hellinger distance ranges from 0 (same composition) to 1 (disjoint support). This is not an identity test.",
@@ -548,6 +551,14 @@
       const percent = new Set([
         "q30",
         "q20",
+        "freemix",
+        "gatk_contamination",
+        "negative_prevalence",
+        "sample_prevalence",
+        "breadth_1x",
+        "breadth_10x",
+        "breadth_20x",
+        "breadth_30x",
         "gc",
         "retention",
         "after_q30",
@@ -562,6 +573,13 @@
       const labels = {
         q30: "Q30",
         q20: "Q20",
+        freemix: "VerifyBamID FREEMIX",
+        gatk_contamination: "GATK contamination",
+        gatk_error: "GATK error (fraction)",
+        expected_errors_per_mb: "Expected errors per million bases",
+        read_n50: "Read N50",
+        controls: "Negative controls",
+        blanks: "Blank prevalence",
         gc: "GC",
         library_size: "Library size",
         detected: "Detected features",
@@ -578,9 +596,11 @@
           Object.hasOwn(labels, k)
             ? labels[k]
             : k.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()),
-        fmt = (x) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 3 }),
+        fmt = (x) => Math.abs(x) > 0 && Math.abs(x) < 0.001
+          ? Number(x).toPrecision(3)
+          : Number(x).toLocaleString("en-US", { maximumFractionDigits: 3 }),
         val = (k, x) =>
-          x === "" || x == null ? "—" : percent.has(k) ? (100 * Number(x)).toFixed(2) + "%" : fmt(x);
+          x === "" || x == null ? "—" : percent.has(k) ? fmt(100 * Number(x)) + "%" : fmt(x);
       const tone = (x) =>
         ["Blocker", "Blocked", "Mismatch", "Missing"].includes(x)
           ? "bad"
@@ -645,7 +665,16 @@
         " too small · " +
         fmt(summary.zero_mad) +
         " with zero MAD. " +
+        (summary.mixture_samples ? "Samples with DNA mixture estimates · " + summary.mixture_samples + ". " : "DNA mixture not assessed. ") +
+        (summary.fingerprint_pairs ? "Fingerprint comparisons · " + fmt(summary.fingerprint_pairs) + ". " : "Identity not assessed. ") +
+        (summary.control_batches ? "Batches with negative controls compared · " + summary.control_batches + ". " : "Negative controls not assessed. ") +
         (summary.matched === 0 ? "No files matched a reference digest." : "");
+      for (const k of ["freemix", "gatk_contamination"]) {
+        const peak = summary[k + "_max"], limit = settings["max_" + k];
+        if (peak != null)
+          $("coverage").append(" Highest " + label(k) + " " + val(k, peak) +
+            (limit == null ? " (no limit set)." : " (limit " + val(k, limit) + ")."));
+      }
       for (const n of report.notes) $("notes").append(el("li", n));
       for (const [k, v] of Object.entries(settings))
         if (v != null) $("settings").append(el("p", label(k) + " · " + v, "meta"));
@@ -733,7 +762,7 @@
       }
       $("close").onclick = () => $("drawer").close();
       const metrics = Object.keys(samples[0] || {}).filter(
-        (k) => !["sample", "group", "status"].includes(k),
+        (k) => !["sample", "group", "status", "qc_role", "qc_batch"].includes(k),
       );
       $("group").append(new Option("All groups", ""));
       for (const g of new Set(samples.map((r) => r.group).filter(Boolean)))
@@ -742,7 +771,7 @@
         $("group").options.length <= 1 || (!settings.group && $("group").options.length <= 2);
       for (const k of metrics) $("metric").append(new Option(label(k), k));
       $("metric").value =
-        ["q30", "library_size", "retention", "unique_mapping"].find((k) => metrics.includes(k)) ||
+        ["q30", "library_size", "freemix", "gatk_contamination", "retention", "unique_mapping"].find((k) => metrics.includes(k)) ||
         metrics[0] ||
         "";
       function plot() {
@@ -784,6 +813,9 @@
         "findings",
         "samples",
         "files",
+        "controls",
+        "blanks",
+        "fingerprints",
         "baselines",
         "design",
         "similarity",
@@ -805,7 +837,7 @@
         $("query").value = "";
         for (const [key, b] of tabs) b.setAttribute("aria-pressed", key === tab);
         columns = Object.keys(rows(k)[0] || {});
-        const field = ["severity", "status", "integrity", "comparison", "mate"].find((f) =>
+        const field = ["severity", "status", "integrity", "comparison", "mate", "result"].find((f) =>
           columns.includes(f),
         );
         const select = $("filter");
@@ -863,9 +895,9 @@
             if ((k === "sample" || k === "other") && v) td.append(btn(v, () => detail(v), "link"));
             else if (["status", "integrity", "severity", "comparison"].includes(k)) td.append(badge(v));
             else if (
-              ["samples", "baselines", "cycles"].includes(tab) &&
+              ["samples", "baselines", "cycles", "blanks"].includes(tab) &&
               v !== "" &&
-              !["group", "metric", "mate"].includes(k) &&
+              !["group", "metric", "mate", "feature", "batch", "qc_batch", "qc_role"].includes(k) &&
               Number.isFinite(+v)
             ) {
               td.className = "numeric";

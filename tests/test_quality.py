@@ -180,7 +180,9 @@ def test_small_group_zero_mad_and_design(tmp_path):
         d / "samples.tsv",
         "Sample\tGroup\tBatch\n" + "".join(f"S{i}\t{i // 6}\tB{i // 6}\n" for i in range(10)),
     )
-    put(d / "counts.tsv", "id\t" + "\t".join(f"S{i}" for i in range(10)) + "\na\t" + "1\t" * 9 + "999\n")
+    put(
+        d / "counts.tsv", "id\t" + "\t".join(f"S{i}" for i in range(10)) + "\na\t" + "1\t" * 9 + "999\n"
+    )
     out = tmp_path / "out"
     result = quality.quality(out, d, group="Group", batch="Batch")
     assert result["summary"]["zero_mad"] and result["summary"]["small_groups"]
@@ -212,7 +214,9 @@ def test_no_overwrite_and_no_links(tmp_path):
     with pytest.raises(ValueError):
         quality.quality(tmp_path / "out", d)
     with pytest.raises(ValueError):
-        workbench.prepare(tmp_path, dict(command="quality", arguments=dict(directory="d", output="out")))
+        workbench.prepare(
+            tmp_path, dict(command="quality", arguments=dict(directory="d", output="out"))
+        )
 
 
 def test_midscan_change(tmp_path, monkeypatch):
@@ -241,8 +245,108 @@ def test_untrusted_metadata(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "options", [dict(min_q30=1.1), dict(z_limit=float("nan")), dict(z_limit=0), dict(min_retention=-0.1)]
+    "options",
+    [dict(min_q30=1.1), dict(z_limit=float("nan")), dict(z_limit=0), dict(min_retention=-0.1)],
 )
 def test_invalid_options(tmp_path, options):
     with pytest.raises(ValueError):
         quality.quality(tmp_path / "report", demo=True, **options)
+
+
+def test_expected_errors_and_n50(tmp_path):
+    fq = put(tmp_path / "x.fq", "@a\nA\n+\n!\n@b\nTG\n+\n5?\n@c\nTCG\n+\nIII\n")
+    metrics, _ = qc_metrics.read_group({"": fq})
+    errors = 1 + 0.01 + 0.001 + 3 * 0.0001
+    assert metrics["read_n50"] == 3
+    assert metrics["expected_errors_per_read"] == pytest.approx(errors / 3)
+    assert metrics["expected_errors_per_mb"] == pytest.approx(errors * 1e6 / 6)
+
+
+def test_distinct_mixture_limits_and_missing(tmp_path):
+    d, out = tmp_path / "inputs", tmp_path / "review"
+    put(d / "cohort.selfSM", "#SEQ_ID\tRG\t#SNPS\tFREEMIX\nA\tALL\t101\t0.035\nB\tALL\t10\t0\n")
+    put(d / "A.contamination.table", "sample\tcontamination\terror\nA\t0.012\t0.001\n")
+    result = quality.quality(out, d, max_freemix=0.03, max_gatk_contamination=0.012, fail_on="review")
+    assert result["summary"]["mixture_samples"] == 2 and result["gate_failed"]
+    assert {(r["sample"], r["check"]) for r in items(out, "findings")} == {
+        ("A", "High FREEMIX"),
+        ("B", "Missing requested metric"),
+    }
+    a, b = items(out, "samples")
+    assert a["verify_sites"] == "101" and a["gatk_error"] == "0.001"
+    assert b["gatk_contamination"] == "" and b["freemix"] == "0.0"
+    assert reports.verify(out)
+
+
+@pytest.mark.parametrize("value", ["nan", "-0.01", "1.02", "inf", "NA"])
+def test_invalid_mixture(tmp_path, value):
+    d = tmp_path / "d"
+    put(d / "bad.selfSM", f"#SEQ_ID\t#SNPS\tFREEMIX\nA\t100\t0.03\nB\t50\t{value}\n")
+    summary = quality.quality(tmp_path / "out", d)["summary"]
+    assert summary["blockers"] == 1 and summary["mixture_samples"] == 0
+
+
+def test_no_information_or_conflicting_estimates(tmp_path):
+    d = tmp_path / "d"
+    put(d / "A.contamination.tsv", "sample\tcontamination\terror\nA\t0\t1\n")
+    put(d / "B.selfSM", "#SEQ_ID\t#SNPS\tFREEMIX\nB\t0\t0\n")
+    for i in [1, 2]:
+        put(d / f"x{i}.selfSM", f"#SEQ_ID\t#SNPS\tFREEMIX\nC\t30\t0.0{i}\n")
+    summary = quality.quality(tmp_path / "out", d)["summary"]
+    assert summary["blockers"] == 4 and summary["mixture_samples"] == 0
+    conflicts = [r for r in items(tmp_path / "out", "findings") if r["check"] == "Conflicting sources"]
+    assert {r["observed"] for r in conflicts} == {"freemix", "verify_sites"}
+
+
+def test_control_batches_and_zero_blanks(tmp_path):
+    d, out = tmp_path / "d", tmp_path / "out"
+    put(
+        d / "samples.tsv",
+        "Sample\tQC_role\tQC_batch\nN1\tnegative\t1\nN2\tnegative\t1\n"
+        "S1\tsample\t1\nS2\tsample\t1\nB\tnegative\t2\nS3\tsample\t2\nP\tignore\t1\n",
+    )
+    put(
+        d / "counts.tsv",
+        "ID\tN1\tN2\tS1\tS2\tB\tS3\tP\nx\t2\t1\t1\t0\t0\t1\t8\ny\t0\t0\t4\t4\t0\t2\t9\n",
+    )
+    summary = quality.quality(out, d)["summary"]
+    assert summary["control_batches"] == 1 and not summary["blockers"]
+    (x,) = items(out, "blanks")
+    assert x["feature"] == "x" and x["batch"] == "1"
+    assert float(x["negative_prevalence"]) == 1 and float(x["sample_prevalence"]) == 0.5
+    assert items(out, "controls")[1]["comparison"] == "Unavailable"
+    assert {r["n"] for r in items(out, "baselines")} == {"3"}
+    assert "More frequent in negatives" in {r["check"] for r in items(out, "findings")}
+    assert reports.verify(out)
+
+
+def test_controls_are_never_inferred(tmp_path):
+    d = tmp_path / "d"
+    put(d / "counts.tsv", "ID\tblank\tN\nx\t3\t7\n")
+    assert quality.quality(tmp_path / "review", d)["summary"]["control_batches"] == 0
+    put(d / "samples.tsv", "Sample\tQC_role\nblank\tunknown\nN\tsample\n")
+    summary = quality.quality(tmp_path / "bad", d)["summary"]
+    assert summary["blockers"] == 1 and not summary["control_batches"]
+
+
+def test_picard_metrics(tmp_path):
+    d, out = tmp_path / "d", tmp_path / "out"
+    header = "## METRICS CLASS\tpicard.analysis.WgsMetrics\nGENOME_TERRITORY\tMEAN_COVERAGE\tPCT_1X\tPCT_20X\n"
+    put(
+        d / "A.wgs_metrics.txt",
+        header + "4096\t32.8\t0.99\t0.92\n\n## HISTOGRAM\tjava.lang.Integer\nx\ty\n",
+    )
+    put(d / "bad.wgs_metrics", header + "4096\t32.8\t0.12\t0.92\n")
+    put(
+        d / "a.crosscheck_metrics",
+        "## METRICS CLASS\tpicard.fingerprint.CrosscheckMetric\n"
+        "LEFT_GROUP_VALUE\tRIGHT_GROUP_VALUE\tRESULT\tDATA_TYPE\tLOD_SCORE\n"
+        "A\tB\tEXPECTED_MISMATCH\tSAMPLE\t-32\nB\tC\tUNEXPECTED_MATCH\tSAMPLE\t27\n"
+        "B\tD\tINCONCLUSIVE\tSAMPLE\t0.1\n",
+    )
+    summary = quality.quality(out, d)["summary"]
+    assert summary["fingerprint_pairs"] == 3 and summary["blockers"] == 1
+    assert summary["reviews"] == 2
+    assert items(out, "samples")[0]["breadth_20x"] == "0.92"
+    assert items(out, "fingerprints")[1]["result"] == "UNEXPECTED_MATCH"
+    assert reports.verify(out)

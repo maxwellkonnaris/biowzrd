@@ -2,7 +2,7 @@
 
 Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 51-tool catalog.
 
-**0.7.0rc2** · Python 3.10+ · GPL-3.0-only
+**0.7.0rc3** · Python 3.10+ · GPL-3.0-only
 
 ## Download and check a study
 
@@ -11,6 +11,8 @@ Explore public sequencing studies, check reads, import count matrices, compare g
 3. Choose **Download and check → Open report**. The files stay on your computer.
 
 Already have files? Choose **Check a folder**. To try it offline, choose **Open quality demo** and inspect library **LIB-10**.
+
+The report distinguishes file integrity, read quality, DNA mixture estimates, fingerprint checks and negative controls. Add existing VerifyBamID, GATK or Picard reports to the study folder. For a count matrix with blanks, label the [negative controls](docs/quality.md#negative-controls) in the sample sheet. Missing evidence stays visible. No sample or feature is removed.
 
 [Supported archives and file links](docs/public-studies.md) · [How to interpret quality flags](docs/quality.md)
 
@@ -71,7 +73,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.7.0rc2-py3-none-any.whl
+python -m pip install biowzrd-0.7.0rc3-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

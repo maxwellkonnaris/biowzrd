@@ -64,3 +64,43 @@ biowzrd --json quality --directory study --min-q30 0.85 --min-retention 0.70 --f
 These rates illustrate configuration. Choose thresholds for the assay and intended use. Neither rate has a default cutoff. Missing requested measurements also prompt review. **--fail-on blocker** stops on blockers. **--fail-on review** also stops on review flags. The completed report is preserved and the command exits with code 1. The default **never** returns success after report generation. An invalid invocation, invalid manifest or unsafe filesystem state can prevent report creation.
 
 The dashboard and report.json preview up to 2,500 rows, 80 columns and roughly 60,000 cells per table. The chart displays up to 150 samples at a time. Detailed TSVs contain all rows. Use these for automated decisions and large studies. The dashboard escapes embedded data and exports a spreadsheet-safe preview. Treat raw TSV fields as untrusted text. Sample identifiers, paths and source URLs can be sensitive. Review before sharing.
+
+## Contamination and sample identity
+
+A matching download digest establishes agreement with a recorded file. It cannot establish the origin of the molecules in that file. The top of the report identifies which evidence was available. **No flags** means no configured rule fired. It gives no assurance about unmeasured contamination, swaps or assay suitability.
+
+Put existing reports alongside the study files. Biowzrd imports results locally. It does not run the upstream programs, upload reads, assign donors or change sample labels.
+
+| File | Evidence and interpretation |
+| --- | --- |
+| **study.selfSM** | [VerifyBamID or VerifyBamID2](https://github.com/Griffan/VerifyBamID) genotype-free FREEMIX, keyed by #SEQ_ID. Check #SNPS, reference panel and ancestry assumptions. Zero sites invalidate the estimate. |
+| **A.contamination.table**, **A.contamination.tsv** or **contamination.table** | [GATK CalculateContamination](https://gatk.broadinstitute.org/hc/en-us/articles/360036480492-CalculateContamination) sample, contamination and reported error. The [model's fallback](https://github.com/broadinstitute/gatk/blob/master/src/main/java/org/broadinstitute/hellbender/tools/walkers/contamination/ContaminationModel.java) of zero with error one is uninformative and triggers a blocker. |
+| **study.crosscheck_metrics** or **study.crosscheck_metrics.txt** | Picard [CrosscheckFingerprints](https://github.com/broadinstitute/picard/blob/master/src/main/java/picard/fingerprint/CrosscheckMetric.java) group labels, comparison level, result and log odds in fingerprints.tsv. Unexpected matches, unexpected mismatches and inconclusive comparisons prompt review. Check the expected relationships and original thresholds. Counts are comparison rows, including any reciprocal pairs. Maximum 100,000 rows per file. |
+| **A.wgs_metrics** or **A.wgs_metrics.txt** | One [Picard WGS metrics](https://github.com/broadinstitute/picard/blob/master/src/main/java/picard/analysis/WgsMetrics.java) row for sample A. Compare mean depth with fractions of the assessed territory covered at least 1× and 20×, plus 10× and 30× if reported. Confirm the reference and interval set before comparing samples. A genome-wide average cannot establish coverage at a particular site. |
+
+The two human DNA mixture estimates have different models. They stay separate. Use **--max-freemix** and **--max-gatk-contamination** only with an assay-specific policy. Values are fractions between zero and one. A value strictly above the chosen limit or a missing requested measurement prompts review. By default the dashboard shows the highest available estimate per method without imposing a cutoff. A missing result stays blank. Check the source file for malformed rows, unsupported formats or duplicate IDs before acting on a blocker.
+
+## Negative controls
+
+With **counts.tsv**, add **QC_role** to **samples.tsv**. Explicitly label every row **negative**, **sample** or **ignore**. Add **QC_batch** to match controls to specimens from the same preparation batch. An explicit **--batch** column takes precedence. Without either, all samples are compared together. Use that default only for a single comparable batch. The application never infers controls from filenames.
+
+| Sample | QC_role | QC_batch |
+| --- | --- | --- |
+| blank01 | negative | plate1 |
+| blank02 | negative | plate1 |
+| library01 | sample | plate1 |
+| library02 | sample | plate1 |
+
+Choose **Check a folder** or run `biowzrd quality --directory study -o review`. **Negative controls** shows usable denominators by batch. **Blank prevalence** lists features detected in at least one matched negative. A detection means a positive raw count. For each role the proportion is the number of nonempty libraries with a detection divided by all nonempty libraries of that role in that batch. For example, 2/2 negatives versus 1/2 specimens triggers a review. A missing or empty negative cannot establish absence and stays out of the denominator. A batch needs both roles, and fewer than two usable libraries of either role triggers a warning. The report limits this table to 100,000 feature–batch rows and requests a smaller batch on overflow.
+
+Only **sample** rows enter cohort baselines and configured thresholds when roles are supplied. All files and measurable libraries remain visible. A blank with no counts prompts review. An empty specimen library blocks interpretation. **ignore** omits a library from control comparisons and cohort baselines, while file checks still apply.
+
+This descriptive screen uses the direction of the prevalence difference. It has no calibrated false-positive rate. It does not perform decontam's statistical tests, infer the contamination fraction, identify a source or remove features. Sparse observations, unequal sequencing depth, carryover into blanks, low biomass and many comparisons can all produce positive differences. Check controls, processing history and batch replication before deciding whether to repeat an analysis.
+
+## Why these checks
+
+- **FASTQ quality.** For each Phred+33 quality Q, estimated error probability is 10 raised to the power −Q/10. The sum across every base divided by reads gives expected errors per read. Dividing the sum by total bases and multiplying by one million adjusts for length. These are predicted errors conditional on calibration. Systematic errors can escape them. Read N50 is the length where the longest reads first account for half of sequenced bases, including both mates. Compare within similar platforms and protocols. See [Edgar and Flyvbjerg](https://doi.org/10.1093/bioinformatics/btv401) and [direct RNA calibration and systematic errors](https://doi.org/10.1186/s12864-024-10440-w).
+- **DNA mixtures and identity.** [Ancestry-aware contamination estimation](https://pmc.ncbi.nlm.nih.gov/articles/PMC7050530/) and [cross-assay fingerprint comparisons](https://doi.org/10.1038/s41467-020-17453-5) address different errors. A fully swapped sample may show very little mixture. Neither test establishes the source of an index-hopping event.
+- **Blanks.** [Salter et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC4228153/), [Davis et al.](https://doi.org/10.1186/s40168-018-0605-2) and the [low-biomass reporting guidelines](https://doi.org/10.1038/s41564-025-02035-2) motivate keeping control identities, batch and denominators visible. A feature found in a blank can also be genuine in a specimen.
+- **Coverage and method bias.** [Genome sequencing validation guidance](https://pmc.ncbi.nlm.nih.gov/articles/PMC7585436/) and [sequence bias measurements](https://doi.org/10.1186/gb-2013-14-5-r51) support reviewing breadth alongside average depth. This report does not assess variant call accuracy or clinical validity.
+- **RNA and single-cell data.** [Multi-center RNA benchmarking](https://doi.org/10.1038/s41467-024-50420-y), [RNA degradation](https://pmc.ncbi.nlm.nih.gov/articles/PMC5502589/), [cross-sample RNA contamination](https://doi.org/10.1038/s41467-020-15821-9) and [tissue-specific mitochondrial proportions](https://pmc.ncbi.nlm.nih.gov/articles/PMC8599307/) limit what can be concluded from counts alone. The report avoids inferring ambient RNA, doublets, degradation or cross-sample leakage from a universal cutoff.

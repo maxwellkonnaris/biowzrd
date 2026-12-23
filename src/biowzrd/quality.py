@@ -32,6 +32,12 @@ METRICS = (
     "ambiguous",
     "mean_length",
     "retention",
+    "expected_errors_per_mb",
+    "read_n50",
+    "mean_coverage",
+    "breadth_20x",
+    "freemix",
+    "gatk_contamination",
     "unique_mapping",
     "assignment",
     "library_size",
@@ -137,6 +143,14 @@ def role(path):
         return "GDC STAR"
     if name.endswith("Log.final.out"):
         return "STAR"
+    if name.endswith((".crosscheck_metrics", ".crosscheck_metrics.txt")):
+        return "Picard fingerprints"
+    if name.endswith(".selfSM"):
+        return "VerifyBamID"
+    if name.endswith((".contamination.table", ".contamination.tsv")) or name == "contamination.table":
+        return "GATK contamination"
+    if name.endswith((".wgs_metrics", ".wgs_metrics.txt")):
+        return "Picard WGS"
     if name.endswith(".summary"):
         return "featureCounts"
     if name == "multiqc_general_stats.txt":
@@ -192,6 +206,11 @@ def example(root):
             )
         with tables.output(root / f"{s}_summary.txt") as f:
             f.write(("WARN" if i == 9 else "PASS") + f"\tPer base sequence quality\t{s}_R2.fq\n")
+    with tables.output(root / "demo.selfSM") as f:
+        f.write("#SEQ_ID\t#SNPS\tFREEMIX\n")
+        for row in meta:
+            s = row["Sample"]
+            f.write(f"{s}\t1500\t{0.06 if s == 'LIB-10' else 0.001}\n")
     tables.write_rows(root / "counts.tsv", count_rows)
     tables.write_rows(root / "samples.tsv", meta)
     with tables.output(root / "SHA256SUMS") as f:
@@ -212,6 +231,10 @@ class Study:
         self.files = []
         self.groups = {}
         self.design = []
+        self.roles = {}
+        self.fingerprints = []
+        self.controls = []
+        self.blanks = []
         self.pairs = []
         self.members = set()
         self.raw = defaultdict(list)
@@ -389,7 +412,15 @@ class Study:
             self.members.add(sample)
             self.groups[sample] = row[group].strip() if group else "All"
             blank.update(k for k, v in row.items() if not v.strip())
-            if batch and row[batch].strip() and self.groups[sample]:
+            if "QC_role" in row:
+                role = row["QC_role"].strip().lower()
+                block = row[batch].strip() if batch else row.get("QC_batch", "All").strip()
+                if role not in {"negative", "sample", "ignore"} or not block:
+                    raise ValueError("QC_role requires negative, sample or ignore and a nonblank batch")
+                self.roles[sample] = (role, block)
+                if role != "sample":
+                    continue
+            if group and batch and row[batch].strip() and self.groups[sample]:
                 cells[row[batch].strip(), self.groups[sample]] += 1
         if cells:
             batches = sorted({b for b, g in cells})
@@ -424,6 +455,60 @@ class Study:
                 file=path.name,
             )
 
+    def compare_blanks(self, path, matrix):
+        batches = defaultdict(lambda: ([], []))
+        for sample, (role, batch) in self.roles.items():
+            if role == "ignore":
+                continue
+            blanks, specimens = batches[batch]
+            if matrix.get(sample, {}).get("library_size"):
+                (blanks if role == "negative" else specimens).append(sample)
+            else:
+                self.flag(
+                    "Review",
+                    "Unavailable control comparison",
+                    batch,
+                    "Check the sample ID and library size. Empty or missing libraries are omitted.",
+                    sample,
+                )
+        matched = {}
+        for batch, (blanks, samples) in sorted(batches.items()):
+            usable = bool(blanks and samples)
+            self.controls.append(
+                dict(
+                    batch=batch,
+                    negatives=len(blanks),
+                    specimens=len(samples),
+                    comparison="Evaluated" if usable else "Unavailable",
+                )
+            )
+            if usable:
+                matched[batch] = blanks, samples
+            if min(len(blanks), len(samples)) < 2:
+                self.flag(
+                    "Review",
+                    "Limited negative controls",
+                    f"{batch} · {len(blanks)} negatives, {len(samples)} specimens",
+                    "Compare replicated controls and specimens from the same batch.",
+                )
+        if not matched:
+            return
+        for row in qc_metrics.blank_prevalence(path, matched):
+            if len(self.blanks) == 100000:
+                self.blanks.clear()
+                self.controls.clear()
+                raise ValueError("More than 100,000 blank-feature rows. Review one batch at a time.")
+            self.blanks.append(row)
+        enriched = sum(r["negative_prevalence"] > r["sample_prevalence"] for r in self.blanks)
+        if enriched:
+            self.flag(
+                "Review",
+                "More frequent in negatives",
+                f"Feature–batch comparisons to review · {enriched}",
+                "Inspect blank counts, depth and batch. Shared features alone cannot establish contamination.",
+                file=path.name,
+            )
+
     def collect_counts(self, counts, similarity):
         source = (
             counts.resolve().relative_to(self.folder).as_posix()
@@ -432,6 +517,8 @@ class Study:
         )
         try:
             matrix, self.pairs = qc_metrics.count_metrics(counts, similarity)
+            if self.roles:
+                self.compare_blanks(counts, matrix)
             for pair in self.pairs:
                 if pair["hellinger"] < 1e-12:
                     for sample, other in [
@@ -478,7 +565,12 @@ class Study:
                     fq_sources[sample].append(name)
                     for row in rows:
                         self.modules.append(
-                            dict(sample=sample, source=name, module=row["module"], status=row["status"])
+                            dict(
+                                sample=sample,
+                                source=name,
+                                module=row["module"],
+                                status=row["status"],
+                            )
                         )
                         fastqc[sample][row["status"]] += 1
                         if row["status"] != "PASS":
@@ -505,6 +597,28 @@ class Study:
                             after_q30=row["after_q30_rate"],
                             after_reads=row["after_total_reads"],
                         ),
+                        name,
+                    )
+                elif kind in ("VerifyBamID", "GATK contamination"):
+                    for sample, values in qc_metrics.mixture(path, kind):
+                        self.measure(sample, values, name)
+                elif kind == "Picard fingerprints":
+                    pairs = qc_metrics.fingerprints(path)
+                    self.fingerprints.extend(dict(**row, source=name) for row in pairs)
+                    results = Counter(r["result"] for r in pairs)
+                    for result, count in sorted(results.items()):
+                        if not result.startswith("EXPECTED_"):
+                            self.flag(
+                                "Review",
+                                "Fingerprint " + result.lower().replace("_", " "),
+                                f"Comparisons to review · {count}",
+                                "Review the fingerprint pairs, expected labels and site coverage.",
+                                file=name,
+                            )
+                elif kind == "Picard WGS":
+                    self.measure(
+                        path.name.removesuffix(".txt").removesuffix(".wgs_metrics"),
+                        qc_metrics.wgs(path),
                         name,
                     )
                 elif kind == "GDC STAR":
@@ -598,7 +712,7 @@ class Study:
                     "Check the ID column and sample names.",
                     sample,
                 )
-        if not any(self.values.values()):
+        if not any(self.values.values()) and not self.fingerprints:
             self.flag(
                 "Review",
                 "No sample metrics",
@@ -608,11 +722,12 @@ class Study:
         groups = defaultdict(list)
         for sample, metrics in self.values.items():
             label = self.groups.get(sample, "" if group else "All")
-            if label:
+            role = self.roles.get(sample, ("", ""))[0]
+            if label and (not self.roles or role == "sample"):
                 groups[label].append(sample)
             if metrics.get("library_size") == 0:
                 self.flag(
-                    "Blocker",
+                    "Review" if role == "negative" else "Blocker",
                     "Empty library",
                     "0 counts",
                     "Check the count matrix and sample ID.",
@@ -633,7 +748,7 @@ class Study:
                     self.sources[sample, "before_reads"],
                 )
             for key, limit in limits.items():
-                if limit is None:
+                if limit is None or role in {"negative", "ignore"}:
                     continue
                 if key not in metrics:
                     self.flag(
@@ -643,7 +758,16 @@ class Study:
                         "Supply the matching input or revise the policy.",
                         sample,
                     )
-                elif metrics[key] < limit:
+                elif key in ("freemix", "gatk_contamination") and metrics[key] > limit:
+                    self.flag(
+                        "Review",
+                        "High FREEMIX" if key == "freemix" else "High GATK contamination",
+                        f"{metrics[key]:.4%} above {limit:.4%}",
+                        "Review the original estimate, model assumptions and assay policy.",
+                        sample,
+                        self.sources[sample, key],
+                    )
+                elif key in ("q30", "retention") and metrics[key] < limit:
                     self.flag(
                         "Review",
                         f"Low {key}",
@@ -711,6 +835,14 @@ class Study:
                     sample=s,
                     group=self.groups.get(s, "" if settings["group"] else "All"),
                     status=by_sample.get(s, "No flags"),
+                    **(
+                        dict(
+                            qc_role=self.roles.get(s, ("", ""))[0],
+                            qc_batch=self.roles.get(s, ("", ""))[1],
+                        )
+                        if self.roles
+                        else {}
+                    ),
                     **{k: values.get(k, "") for k in fields},
                 )
             )
@@ -719,6 +851,11 @@ class Study:
         counts = Counter(r["integrity"] for r in self.files)
         comparisons = Counter(b["comparison"] for b in self.baselines)
         summary = dict(
+            fingerprint_pairs=len(self.fingerprints),
+            mixture_samples=sum(
+                "freemix" in v or "gatk_contamination" in v for v in self.values.values()
+            ),
+            control_batches=sum(r["comparison"] == "Evaluated" for r in self.controls),
             evaluated=comparisons["Evaluated"],
             measured_samples=sum(bool(v) for v in self.values.values()),
             small_groups=comparisons["Small group"],
@@ -735,10 +872,17 @@ class Study:
             reviews=levels["Review"],
             reads=sum(v.get("reads", 0) for v in self.values.values()),
         )
+        for key in ("freemix", "gatk_contamination"):
+            values = [v[key] for v in self.values.values() if key in v]
+            if values:
+                summary[key + "_max"] = max(values)
         sections = dict(
             findings=self.issues,
             samples=samples,
             files=self.files,
+            fingerprints=self.fingerprints,
+            controls=self.controls,
+            blanks=self.blanks,
             baselines=self.baselines,
             modules=self.modules,
             cycles=self.cycles,
@@ -749,6 +893,9 @@ class Study:
         notes = [
             "Hidden files and directories are skipped. A match means agreement with the supplied record. Local digests cannot authenticate an archive. Unlisted files have no comparison digest.",
             "Read counts include both mates. Q20 and Q30 assume Phred+33. GC uses A/C/G/T only. Cycle profiles use the first 10,000 records per file and up to 300 cycles. Overall rates use all records.",
+            "Expected errors sum the Phred error probabilities. Calibration and read length matter. Read N50 is the length at which the longest reads account for at least half of all bases.",
+            "Fingerprint results retain Picard’s expected labels and scores. Unexpected and inconclusive pairs need review. A mismatch can reflect incorrect metadata or low coverage.",
+            "Mixture estimates come from VerifyBamID or GATK reports. Missing results are unknown. Negative-control prevalence is descriptive. Neither screen rules out swaps or index hopping.",
             "Cohort comparisons use 0.67448975 × (value − median) / median absolute deviation (MAD). Absolute scores above the configured cutoff prompt review. Comparisons need six measured samples and nonzero MAD. Missing groups are skipped.",
             "Review flags are descriptive. They do not determine exclusion or establish a batch effect. A blocker can affect related measurements. Resolve it and repeat the audit before analysis.",
             "No sequence or quality string is exported. Sample labels, group names, filenames and URLs may be identifying. HTML previews are bounded. TSVs include every row.",
@@ -759,7 +906,8 @@ class Study:
             )
         if settings["demo"]:
             notes.insert(
-                0, "Synthetic demonstration. LIB-10 has deliberately reduced depth and quality."
+                0,
+                "Synthetic demonstration. LIB-10 has reduced depth, lower quality and a synthetic 6% FREEMIX estimate.",
             )
         with tools.workdir(output) as root:
             result = reports.save(root, "quality", "Study quality", summary, sections, notes, settings)
@@ -798,19 +946,26 @@ def audit(
     group=None,
     min_q30=None,
     min_retention=None,
+    max_freemix=None,
+    max_gatk_contamination=None,
     z_limit=3.5,
     fail_on="never",
     demo=False,
     batch=None,
     similarity=False,
 ):
-    limits = {"q30": min_q30, "retention": min_retention}
+    limits = dict(
+        q30=min_q30,
+        retention=min_retention,
+        freemix=max_freemix,
+        gatk_contamination=max_gatk_contamination,
+    )
     if (
         any(v is not None and not 0 <= v <= 1 for v in limits.values())
         or not math.isfinite(z_limit)
         or z_limit <= 0
     ):
-        raise ValueError("Minimum rates must be in [0, 1] and z-limit must be finite and positive")
+        raise ValueError("Rate limits must be in [0, 1] and z-limit must be finite and positive")
     if (
         folder.is_symlink()
         or not folder.is_dir()
@@ -830,7 +985,7 @@ def audit(
     metadata = Path(metadata) if metadata else paths.get("samples.tsv")
     if similarity and not counts:
         raise ValueError("Provide a count matrix for sample similarity")
-    if batch and (not group or batch == group):
+    if batch and (not metadata or batch == group):
         raise ValueError("Supply distinct group and batch columns for design checks")
     if group and not metadata:
         raise ValueError("Specify a sample sheet with the comparison group")
@@ -848,10 +1003,20 @@ def audit(
         try:
             study.metadata(metadata, key, group, batch)
         except ERRORS as exc:
+            study.roles.clear()
             study.members.clear()
             study.groups.clear()
             study.design.clear()
             study.invalid(metadata.name, exc)
+    if batch and not group and study.members and not study.roles:
+        raise ValueError("Supply a group or QC_role column for batch checks")
+    if study.roles and not counts:
+        study.flag(
+            "Review",
+            "Missing count matrix",
+            "QC_role supplied",
+            "Provide counts.tsv to compare negative controls.",
+        )
     if counts:
         study.collect_counts(counts, similarity)
     study.collect(paths)
@@ -865,7 +1030,10 @@ def audit(
         z_limit=z_limit,
         fail_on=fail_on,
         demo=demo,
-        **{"min_" + k: v for k, v in limits.items()},
+        min_q30=min_q30,
+        min_retention=min_retention,
+        max_freemix=max_freemix,
+        max_gatk_contamination=max_gatk_contamination,
     )
     for label, path in (("manifest", manifest), ("metadata", metadata), ("counts", counts)):
         if path:

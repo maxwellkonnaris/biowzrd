@@ -1,10 +1,11 @@
 """Read-only measurements. No read identifiers or sequences are exported."""
 
+import csv
 import math
 import re
 from array import array
 from collections import Counter
-from itertools import combinations, zip_longest
+from itertools import combinations, takewhile, zip_longest
 from pathlib import Path
 
 from . import reads, tables
@@ -22,6 +23,7 @@ Q20_LOW = bytes(range(33, 53))
 def read_group(paths):
     totals = Counter()
     lengths = Counter()
+    scores = Counter()
     profiles = []
     ends = []
     for _ in paths:
@@ -40,6 +42,7 @@ def read_group(paths):
         for i, (_, seq, quality) in enumerate(records):
             seq = seq.upper()
             lengths[len(seq)] += 1
+            scores.update(quality)
             gc = seq.count(b"G") + seq.count(b"C")
             called = gc + seq.count(b"A") + seq.count(b"T")
             totals.update(
@@ -70,7 +73,16 @@ def read_group(paths):
                     )
                 )
     total = totals["bases"]
+    covered = 0
+    for length in sorted(lengths, reverse=True):
+        covered += length * lengths[length]
+        if 2 * covered >= total:
+            break
+    errors = math.fsum(n * 10 ** (-(q - 33) / 10) for q, n in scores.items())
     data = dict(
+        read_n50=length,
+        expected_errors_per_read=errors / totals["reads"],
+        expected_errors_per_mb=errors * 1_000_000 / total,
         reads=totals["reads"],
         bases=total,
         min_length=min(lengths),
@@ -215,3 +227,122 @@ def multiqc(path):
     if not rows:
         raise ValueError("Empty MultiQC general statistics")
     return rows
+
+
+def fraction(value):
+    x = float(value)
+    if not 0 <= x <= 1:
+        raise ValueError("Expected a finite fraction between 0 and 1")
+    return x
+
+
+def mixture(path, kind):
+    verify = kind == "VerifyBamID"
+    fields = ("#SEQ_ID", "FREEMIX", "#SNPS") if verify else ("sample", "contamination", "error")
+    rows = []
+    seen = set()
+    for row in tables.rows(path, fields):
+        sample = row[fields[0]].strip()
+        if not sample or sample in seen:
+            raise ValueError("Missing or repeated sample in contamination report")
+        seen.add(sample)
+        if verify:
+            metrics = dict(freemix=fraction(row["FREEMIX"]), verify_sites=integer(row["#SNPS"]))
+            if not metrics["verify_sites"]:
+                raise ValueError("VerifyBamID has no sites to support its estimate")
+        else:
+            estimate, error = fraction(row["contamination"]), float(row["error"])
+            if not math.isfinite(error) or error < 0:
+                raise ValueError("Invalid GATK contamination error")
+            # GATK returns (0, 1) when the estimate is undefined.
+            if estimate == 0 and error == 1:
+                raise ValueError("Uninformative GATK estimate (0, 1). Check site coverage.")
+            metrics = dict(gatk_contamination=estimate, gatk_error=error)
+        rows.append((sample, metrics))
+    if not rows:
+        raise ValueError("Empty contamination report")
+    return rows
+
+
+def picard_rows(path, required):
+    with tables.open_text(path) as stream:
+        lines = takewhile(lambda line: not line.startswith("## HISTOGRAM"), stream)
+        lines = (line for line in lines if line.strip() and not line.startswith("#"))
+        reader = csv.DictReader(lines, delimiter="\t", strict=True)
+        header = reader.fieldnames or []
+        if not required <= set(header) or len(set(header)) != len(header):
+            raise ValueError("Missing or duplicate Picard fields")
+        for row in reader:
+            if None in row or None in row.values():
+                raise ValueError("Invalid Picard row")
+            yield row
+
+
+def fingerprints(path):
+    required = {"LEFT_GROUP_VALUE", "RIGHT_GROUP_VALUE", "RESULT", "DATA_TYPE", "LOD_SCORE"}
+    rows = []
+    for row in picard_rows(path, required):
+        result = row["RESULT"]
+        lod = float(row["LOD_SCORE"])
+        if result not in {
+            "EXPECTED_MATCH",
+            "EXPECTED_MISMATCH",
+            "UNEXPECTED_MATCH",
+            "UNEXPECTED_MISMATCH",
+            "INCONCLUSIVE",
+        } or not math.isfinite(lod):
+            raise ValueError("Invalid fingerprint result or score")
+        if any(not row[k].strip() for k in required) or len(rows) == 100000:
+            raise ValueError("Empty fingerprint field or more than 100,000 pairs")
+        rows.append(
+            dict(
+                left=row["LEFT_GROUP_VALUE"],
+                right=row["RIGHT_GROUP_VALUE"],
+                result=result,
+                level=row["DATA_TYPE"],
+                lod=lod,
+            )
+        )
+    if not rows:
+        raise ValueError("Empty fingerprint report")
+    return rows
+
+
+def wgs(path):
+    fields = {"GENOME_TERRITORY", "MEAN_COVERAGE", "PCT_1X", "PCT_20X"}
+    rows = picard_rows(path, fields)
+    row = next(rows, None)
+    if not row or next(rows, None):
+        raise ValueError("Provide one Picard WGS row per file")
+    depth = float(row["MEAN_COVERAGE"])
+    if not math.isfinite(depth) or depth < 0 or not integer(row["GENOME_TERRITORY"]):
+        raise ValueError("Invalid coverage or empty Picard territory")
+    result = dict(mean_coverage=depth)
+    previous = 1
+    for level in (1, 10, 20, 30):
+        key = f"PCT_{level}X"
+        if key in row:
+            rate = fraction(row[key])
+            if rate > previous:
+                raise ValueError("Coverage breadth increases at higher depth")
+            result[f"breadth_{level}x"] = previous = rate
+    return result
+
+
+def blank_prevalence(path, batches):
+    for row in tables.rows(path):
+        feature = row.pop(next(iter(row))).strip()
+        for batch, (blanks, samples) in batches.items():
+            hits = sum(integer(row[s]) > 0 for s in blanks)
+            if hits:
+                positives = sum(integer(row[s]) > 0 for s in samples)
+                yield dict(
+                    batch=batch,
+                    feature=feature,
+                    negative_hits=hits,
+                    negatives=len(blanks),
+                    sample_hits=positives,
+                    specimens=len(samples),
+                    negative_prevalence=hits / len(blanks),
+                    sample_prevalence=positives / len(samples),
+                )

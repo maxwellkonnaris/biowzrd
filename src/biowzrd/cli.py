@@ -109,7 +109,7 @@ def parser():
     )
     c.add_argument("--key", default="Sample", help="Sample ID column")
     c.add_argument("--group", help="Compare within this metadata column, for example Batch")
-    c.add_argument("--batch", help="Optional batch column to check against the selected group")
+    c.add_argument("--batch", help="Batch column for group design or QC_role control comparisons")
     c.add_argument(
         "--similarity",
         action="store_true",
@@ -120,6 +120,14 @@ def parser():
     )
     c.add_argument(
         "--min-retention", type=float, help="Optional minimum retained read fraction from fastp"
+    )
+    c.add_argument(
+        "--max-freemix", type=float, help="Optional maximum VerifyBamID FREEMIX fraction (0 to 1)"
+    )
+    c.add_argument(
+        "--max-gatk-contamination",
+        type=float,
+        help="Optional maximum GATK contamination fraction (0 to 1)",
     )
     c.add_argument("--z-limit", type=float, default=3.5, help="Absolute robust z threshold for review")
     c.add_argument(
