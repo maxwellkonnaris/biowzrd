@@ -75,7 +75,7 @@ The bundled DADA2 settings retain the repository's filtering assumptions, random
 | phylogenetics, plotting and deeplearning | Use **tree**, **theme**, **tokenize** and **embed**. Interactive ETE display and remote embedding providers are outside the installed suite. |
 | filemanagement, systemsetup and papers | Administrative scripts, shell examples and the placeholder bibliography are source-only. Installation never changes Git remotes, shell profiles or data storage. |
 
-Legacy cluster and maintenance scripts can submit jobs, alter checkpoints, replace intermediate files and transfer data. Inspect them before use. The packaged CLI is the supported interface. Use a fresh workspace for historical workflows. The branch does not configure DVC, MLflow, cloud storage, a scheduler account or a container runtime.
+The original cluster scripts, shell profiles and study lists are preserved under `archive/`. Legacy cluster and maintenance scripts can submit jobs, alter checkpoints, replace intermediate files and transfer data. Inspect them before use. The packaged CLI is the supported interface. Use a fresh workspace for historical workflows. The branch does not configure DVC, MLflow, cloud storage, a scheduler account or a container runtime.
 
 ## What the checks cover
 

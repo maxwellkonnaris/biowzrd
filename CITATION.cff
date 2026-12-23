@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "Please cite this version if you use Biowzrd in your research."
+title: Biowzrd
+type: software
+authors:
+  - family-names: Konnaris
+    given-names: Maxwell
+version: "0.11.0rc1"
+date-released: 2026-12-23
+repository-code: "https://github.com/maxwellkonnaris/biowzrd"
+license: GPL-3.0-only

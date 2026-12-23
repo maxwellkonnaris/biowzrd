@@ -1,6 +1,6 @@
 # Which preprocessing steps move the final counts?
 
-In the workbench, open **Rank processing steps**, check **Demo**, and select **Run tool**. For the same two synthetic communities from the command line, run
+In the workbench, open **Which step changed my counts?**, check **Demo**, and select **Run tool**. For the same two synthetic communities from the command line, run
 
 ~~~sh
 biowzrd sensitivity --demo -o review
@@ -31,7 +31,7 @@ biowzrd sensitivity --inputs reads --backgrounds 10 --vsearch --dada2 -o extende
 biowzrd replay extended --inputs reads -o repeated
 ~~~
 
-Use a dedicated folder of single-end or matched paired FASTQ files, e.g. `S1_R1.fastq.gz` and `S1_R2.fastq.gz`. Keep all outputs outside it. Each pair is one fragment. The pilot keeps up to 100,000 input fragments in memory. For larger panels use the sparse import below. No external tools are needed for the default demo.
+Use a dedicated folder of single-end or matched paired FASTQ files, e.g. `S1_R1.fastq.gz` and `S1_R2.fastq.gz`. Keep all outputs outside it. Each pair is one fragment. By default a seeded reservoir selects up to 5,000 fragments per sample without replacement. All input reads are scanned. Mates stay together. Change the cap with --reads-per-sample. The sampling table separates subsampling from later read loss. Memory still grows with retained reads, samples and features. For larger panels use the sparse import below. No external tools are needed for the default demo.
 
 * The default varies tail trimming, quality filtering, read use for paired libraries and minimum exact-sequence count. These are simple baselines. A minimum count filter does not correct sequencing errors.
 * `--vsearch` adds [VSEARCH](https://github.com/torognes/vsearch) UNOISE and OTU clustering. `--dada2` requires Rscript and [DADA2](https://benjjneb.github.io/dada2/tutorial.html) and adds pooled and independent inference. These options use local installations. They compare the complete adapter behavior including any internal filtering. For separate native paired processing and taxonomic rank selection, see `biowzrd counts-16s --help`.
@@ -45,6 +45,65 @@ biowzrd sensitivity --demo --vsearch --dada2 --backgrounds 2 --steps primers tri
 ~~~
 
 The extra contrasts cover fixed versus anchored primer removal, DADA2 error-learning input order, UCHIME versus no removal, two reference sets, exact versus prefix matching and a minimum-length screen. Length alone cannot establish off-target identity. The pilot randomizes the core background settings with a fixed seed, uses simple frequency filters outside the denoising sweep, and holds optional stages at baseline except when tested. The errors sweep fixes DADA2. Cached upstream results are reused within a background. The recorded configuration is authoritative. Changing the settings or their range changes the target of the comparison.
+
+## Choose the FASTQ settings
+
+Put a tab-separated `choices.tsv` in the FASTQ folder. Biowzrd reads it automatically. The schema matches the planner. This example uses the native runner.
+
+~~~tsv
+id	step	tool	setting	reason
+t0	trimming	none	0	Untrimmed comparison
+t1	trimming	fixed tail	10	Remove a fixed tail
+t2	trimming	truncate	120	Compare fixed length
+f1	filtering	expected errors	1	Stricter error budget
+f2	filtering	expected errors	2	Looser error budget
+~~~
+
+A step with one level is fixed. Steps with multiple levels are swept unless you specify `--steps`. Unlisted steps retain their built-in background choices. To freeze those, include a single row for each. Optional `excludes` lists incompatible IDs separated by spaces. The runner validates available methods. Other native options include `fixed front`, `quality tail`, `mean quality`, `read_use` with `forward`, `overlap`, `exact overlap` or `join`, and `minimum_count` with `exact minimum`. Forward and join take setting 0. Overlap settings specify minimum overlap length. The legacy `denoising` step name still works.
+
+The paired overlap baseline tests ungapped suffix and prefix overlaps from longest to shortest. It accepts up to 10% mismatches by default and chooses the higher-quality base at disagreements, with forward ties. Use `--max-mismatch-rate 0` for exact matching. Increased retention alone does not validate merge accuracy. For native paired DADA2 processing use `counts-16s`.
+
+## Does my conclusion survive?
+
+For a two-group contrast add `groups.tsv` with columns `dataset sample group` and optional `pair`. Use dataset `Reads` in FASTQ mode. Provide all biological samples once and at least two independent units per group. Repeated pairs require one case and one control per pair. If you supply blocks, use the same pair IDs. Run in an R environment containing ALDEx3.
+
+~~~sh
+biowzrd sensitivity --inputs completed --case treated --control baseline --da-draws 128 --gamma 0 -o conclusions
+~~~
+
+The optional analysis uses the existing ALDEx3 bridge, log2 case-minus-control effects, the specified scale uncertainty, HC3 tests and BH adjustment within each run. It uses final observed integer counts and excludes controls and accounting rows. Identical inputs reuse a fit. The report and `conclusions.tsv` show tests available out of planned choices, positive and negative directions and adjusted p below 0.05. Inspect `pipeline_effects.tsv` and `conclusion_runs.tsv` for details. Missing features, failed fits and empty samples cannot count as confirmation. A sign flip near zero may have little practical importance. Pipeline runs reuse samples and are not independent replication. Interpret a taxon only when identifiers have been mapped to a comparable taxonomic level.
+
+The final decision guide lists affected samples and features. It flags loss or missing evidence before suggesting a choice be fixed. It uses a descriptive comparison against the noise reference, without a significance or equivalence claim. Half or more of all runs or choice runs with empty or failed results triggers a prominent warning.
+
+## Import nf-core/ampliseq 3.2.0 results
+
+The planner writes a Bash launcher and a table of commands for a local Nextflow installation. Provide a [samplesheet](https://nf-co.re/ampliseq/3.2.0/docs/usage) with unique sample names and absolute FASTQ paths. Use one sheet for full libraries, or pass the full sheet followed by two separately prepared complementary half sheets. Without halves no split estimate is reported. Use a fresh directory and keep sheets and reads in place.
+
+~~~tsv
+id	step	tool	setting	reason
+a	filtering	DADA2	max_ee=1	Lower error limit
+b	filtering	DADA2	max_ee=2	Higher error limit
+~~~
+
+For reads that already have primers removed, run
+
+~~~sh
+biowzrd design --choices nf-choices.tsv --ampliseq samplesheet.tsv --already-trimmed --profile docker --backgrounds 1 -o plan
+bash plan/run-ampliseq.sh
+biowzrd sensitivity --inputs plan -o reviewed
+~~~
+
+Otherwise replace `--already-trimmed` with `--primers FORWARD REVERSE` using your own primer sequences. Review commands and disk requirements before executing. The launcher uses separate work directories outside the plan. The generated commands accept DADA2 trimming settings `trunclenf`, `trunclenr`, `truncq`, filtering settings `max_ee`, `max_ee_r`, `min_len` and cutadapt primer settings `cutadapt_min_overlap` and `cutadapt_max_error_rate`. Multiple space-separated assignments can define a single level. The importer matches identifiers from [dada2/ASV_table.tsv and ASV_seqs.fasta](https://nf-co.re/ampliseq/3.2.0/docs/output) by sequence for each results/R… directory. It does not infer taxa, lost reads or intermediate counts from the final ASV matrix. Generated commands require Nextflow, a working execution profile and the upstream dependencies. Testing covered generated commands and representative output files, not a live Nextflow deployment.
+
+## Read a count matrix in R
+
+Add `--export-run R000001` to the sensitivity command, using any valid run ID. The selected final counts are written to `matrix.biom` (BIOM 1.0 JSON) and `matrix.tsv`. Lost and Unassigned are excluded.
+
+~~~r
+x <- as.matrix(read.delim("review/matrix.tsv", row.names = 1, check.names = FALSE))
+otu <- phyloseq::otu_table(x, taxa_are_rows = TRUE)
+b <- biomformat::read_biom("review/matrix.biom")
+~~~
 
 ## Design a larger experiment
 
@@ -84,9 +143,9 @@ Specify one `units` value in design.tsv throughout a comparison, choosing counts
 
 For each dataset, step, background, stage and sample, each tool receives equal weight. Settings within each tool share its weight equally. **Within** is the mean over tools of the mean squared distance of settings from their tool mean. **Across** is the mean squared distance of tool means from their grand mean. Their sum is the exact finite-design variance. Counts and proportions sum these variances over the union of features. Depth and richness are scalar. A single tool cannot estimate across-tool differences. A single setting contributes no within-tool spread.
 
-The report averages samples inside blocks, then blocks equally, then eligible backgrounds equally. It shows the observed range across backgrounds. The 95% percentile interval resamples independent samples or blocks, keeping their matched runs together and holding backgrounds fixed. The default is 500 draws. Intervals require at least two units and the same block set across contributing backgrounds. Few donors give weak uncertainty estimates. An incomplete choice sweep or mismatched sample set is omitted. Zero-depth samples contribute to counts, richness and depth but cannot define proportions. Compare the number of contributing backgrounds and exclusions before comparing steps.
+The report averages samples inside blocks, then blocks equally, then eligible backgrounds equally. It shows the observed range across backgrounds. The 95% percentile interval resamples independent samples or blocks, keeping their matched runs together and holding backgrounds fixed. The default is 500 draws. Intervals require at least six independent units and the same block set across contributing backgrounds. Few donors give weak uncertainty estimates. An incomplete choice sweep or mismatched sample set is omitted. Zero-depth samples contribute to counts, richness and depth but cannot define proportions. Compare the number of contributing backgrounds and exclusions before comparing steps.
 
-Each noise reference is half the squared distance between paired controls. Half-library depths and counts are doubled before comparison. Richness and composition stay on their observed scales. The higher available reference is the default marker. A deterministic repeat can yield zero. Missing controls stay blank. These references are descriptive, not hypothesis tests or estimates of bias. Low sensitivity can coexist with poor accuracy. Check known profiles separately.
+Rerun variance is half the squared difference between two full reruns. Split-sample depth and count vectors are doubled before comparison. Relative abundances remain proportions. For these measures the squared distance between the rescaled halves is divided by four. This approximates full-depth sampling variance under independent sampling with equal halves and inverse-depth variance scaling. Unequal halves, depth-sensitive filtering, shared fitting and correlated reads can break this approximation. Richness uses the unscaled half-depth squared difference divided by two and is descriptive only. The default marker requires a complete split reference and then uses the larger of the rerun and split estimates. A rerun alone cannot estimate sampling noise. A deterministic repeat can yield zero. Missing controls stay blank. These references are descriptive, not hypothesis tests or estimates of bias. Low sensitivity can coexist with poor accuracy. Check known profiles separately.
 
 ## Audit and replay
 

@@ -8,11 +8,25 @@ from . import reads, reports, tables, tools
 from .sensitivity import catalog
 
 
-def plan(output, assay="amplicon", choices=None, backgrounds=10, seed=42, dataset="Study"):
+def plan(
+    output,
+    assay="amplicon",
+    choices=None,
+    backgrounds=10,
+    seed=42,
+    dataset="Study",
+    ampliseq=None,
+    primers=None,
+    already_trimmed=False,
+    profile="docker",
+):
     if not 1 <= backgrounds <= 100 or not dataset.strip():
         raise ValueError("Choose 1 to 100 backgrounds and a dataset label")
     menu = [{**row, "tools": ", ".join(row["tools"])} for row in catalog(assay)]
     allowed = {row["step"] for row in menu}
+    allowed.add("minimum_count")
+    if (primers or already_trimmed) and not ampliseq:
+        raise ValueError("Primer flags require --ampliseq")
     sections = {"steps": menu}
     settings = dict(seed=seed, assay=assay, dataset=dataset)
     if choices:
@@ -21,15 +35,24 @@ def plan(output, assay="amplicon", choices=None, backgrounds=10, seed=42, datase
         source = {}
         for r in tables.rows(choices, ["id", "step", "tool", "setting", "reason"]):
             k = r["id"]
+            if r["step"] not in allowed:
+                raise ValueError(
+                    f"Unknown step {r['step']}. Choose from {', '.join(sorted(allowed))}"
+                )
             if (
-                not all(r[f].strip() for f in ("id", "step", "tool", "setting", "reason"))
+                not all(
+                    r[f].strip() for f in ("id", "step", "tool", "setting", "reason")
+                )
                 or k in source
                 or r["step"] not in allowed
             ):
                 raise ValueError(
                     "Provide unique choice IDs, valid step names, tools, levels and reasons"
                 )
-            if any((v["tool"], v["setting"]) == (r["tool"], r["setting"]) for v in options[r["step"]]):
+            if any(
+                (v["tool"], v["setting"]) == (r["tool"], r["setting"])
+                for v in options[r["step"]]
+            ):
                 raise ValueError("Repeated tool and setting")
             source[k] = r
             options[r["step"]].append(r)
@@ -88,6 +111,12 @@ def plan(output, assay="amplicon", choices=None, backgrounds=10, seed=42, datase
                     )
         sections.update(design=rows, choices=list(source.values()), skipped=skipped)
     with tools.workdir(output) as root:
+        if ampliseq:
+            from .ampliseq import prepare
+
+            if assay != "amplicon":
+                raise ValueError("ampliseq requires the amplicon assay")
+            prepare(root, sections, ampliseq, primers, already_trimmed, profile)
         return reports.save(
             root,
             "audit",
@@ -99,6 +128,11 @@ def plan(output, assay="amplicon", choices=None, backgrounds=10, seed=42, datase
             ),
             sections,
             [
+                (
+                    "Run bash run-ampliseq.sh from the plan folder, then use that folder as sensitivity input. Without independent half sheets, no split estimate is reported."
+                    if ampliseq
+                    else "Use the design table to run each choice."
+                ),
                 "This is a plan. No external tool was run. Record a reason for every setting. Combine inseparable choices in one step and encode incompatible ID pairs in excludes.",
                 "Run each configuration on identical inputs. Use independent reruns and complementary random halves for the control roles. Keep failed runs in the manifest.",
             ],

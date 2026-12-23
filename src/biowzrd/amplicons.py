@@ -26,7 +26,10 @@ def synthetic(seed):
             truth[name] = Counter()
             for k in range(100):
                 j = rng.choices(
-                    range(6), weights=([50, 28, 13, 6, 2, 1] if index else [28, 25, 20, 12, 10, 5])
+                    range(6),
+                    weights=(
+                        [50, 28, 13, 6, 2, 1] if index else [28, 25, 20, 12, 10, 5]
+                    ),
                 )[0]
                 truth[name][f"Group {j + 1}"] += 1
                 seq = ref[j]
@@ -47,19 +50,36 @@ def synthetic(seed):
         )
 
 
-def collect(folder):
+def collect(folder, limit=5000, seed=42, inventory=None):
     samples = {}
-    n = 0
     for row in reads.inventory(folder):
+        sample = row["Accession"]
+        rng = random.Random(f"{seed}:{sample}")
         pairs = []
-        for pair in reads.paired_records(row["Fastq1"], row["Fastq2"] or None):
-            n += 1
-            if n > 100000:
-                raise ValueError(
-                    "For larger panels import the sparse run tables. The in-memory pilot is limited to 100,000 fragments."
+        n = 0
+        for n, pair in enumerate(
+            reads.paired_records(row["Fastq1"], row["Fastq2"] or None), 1
+        ):
+            j = n - 1 if n <= limit else rng.randrange(n)
+            if j < limit:
+                item = (n, tuple((s.upper(), q) for _, s, q in pair))
+                if n <= limit:
+                    pairs.append(item)
+                else:
+                    pairs[j] = item
+        if not pairs:
+            raise ValueError(f"No fragments for {sample}")
+        samples[sample] = [p for _, p in sorted(pairs)]
+        if inventory is not None:
+            inventory.append(
+                dict(
+                    sample=sample,
+                    available=n,
+                    analyzed=len(pairs),
+                    sampled_out=n - len(pairs),
+                    seed=seed,
                 )
-            pairs.append(tuple((s.upper(), q) for _, s, q in pair))
-        samples[row["Accession"]] = pairs
+            )
     if len({len(p[0]) for p in samples.values()}) > 1:
         raise ValueError("Separate single-end and paired libraries")
     return samples
@@ -84,7 +104,7 @@ def levels(paired, external, dada):
         "denoising": [("exact minimum", 1), ("exact minimum", 2), ("exact minimum", 4)],
     }
     if paired:
-        grid["read_use"] += [("exact overlap", 12), ("exact overlap", 20), ("join", 0)]
+        grid["read_use"] += [("overlap", 12), ("overlap", 20), ("join", 0)]
     if external:
         grid["denoising"] += [
             ("VSEARCH UNOISE", 2),
@@ -97,12 +117,40 @@ def levels(paired, external, dada):
     return grid
 
 
-def process(pair, step, method, v):
+CODES = bytes.maketrans(b"ACGT", bytes((1, 2, 4, 8)))
+
+
+def overlap(s, q, r, p, minimum, rate):
+    # One-hot bases make every substitution flip exactly two bits.
+    left = int.from_bytes(s.translate(CODES), "little")
+    right = int.from_bytes(r.translate(CODES), "little")
+    for k in range(min(len(s), len(r)), minimum - 1, -1):
+        mask = (1 << (8 * k)) - 1
+        changes = ((left >> (8 * (len(s) - k))) ^ (right & mask)).bit_count() // 2
+        if changes > int(rate * k):
+            continue
+        seq, qual = bytearray(s), bytearray(q)
+        for i in range(k):
+            j = len(s) - k + i
+            if p[i] > q[j]:
+                seq[j], qual[j] = r[i], p[i]
+        return ((bytes(seq) + r[k:], bytes(qual) + p[k:]),)
+    return ()
+
+
+def process(pair, step, method, v, rate=0.1):
     if step == "trimming":
         result = []
         for s, q in pair:
+            if method == "fixed front":
+                if v >= len(s):
+                    return ()
+                result.append((s[v:], q[v:]))
+                continue
             n = (
-                len(q)
+                min(v, len(q))
+                if method == "truncate"
+                else len(q)
                 if method == "none"
                 else len(q) - v
                 if method == "fixed tail"
@@ -115,7 +163,9 @@ def process(pair, step, method, v):
     if step == "filtering":
         for s, q in pair:
             if b"N" in s or (
-                sum(q) < (33 + v) * len(q) if method == "mean quality" else sum(EE[c] for c in q) > v
+                sum(q) < (33 + v) * len(q)
+                if method == "mean quality"
+                else sum(EE[c] for c in q) > v
             ):
                 return ()
         return pair
@@ -125,10 +175,7 @@ def process(pair, step, method, v):
     r, p = r[::-1].translate(COMPLEMENT), p[::-1]
     if method == "join":
         return ((s + b"NNNNNNNNNN" + r, q + b"!!!!!!!!!!" + p),)
-    for k in range(min(len(s), len(r)), v - 1, -1):
-        if s.endswith(r[:k]):
-            return ((s + r[k:], q + p[k:]),)
-    return ()
+    return overlap(s, q, r, p, v, 0 if method == "exact overlap" else rate)
 
 
 def vsearch(data, method, v, threads):
@@ -174,7 +221,9 @@ def vsearch(data, method, v, threads):
                 if fields[0] in ("H", "S"):
                     original = seqs[int(fields[8].split(";")[0])]
                     mapping[original] = (
-                        original if fields[0] == "S" else seqs[int(fields[9].split(";")[0])]
+                        original
+                        if fields[0] == "S"
+                        else seqs[int(fields[9].split(";")[0])]
                     )
         out = {s: Counter() for s in data}
         for s, row in data.items():
@@ -225,19 +274,24 @@ def dada2(data, pool, seed, threads, order="random"):
 
 
 def frequencies(data):
-    return {s: Counter(pair[0][0].decode() for pair in pairs) for s, pairs in data.items()}
+    return {
+        s: Counter(pair[0][0].decode() for pair in pairs) for s, pairs in data.items()
+    }
 
 
 def evaluate(data, method, value, threads, seed):
     rows = frequencies(data)
     if method.startswith("VSEARCH"):
         return vsearch(rows, method, value, threads)
-    return {s: Counter({f: x for f, x in row.items() if x >= value}) for s, row in rows.items()}
+    return {
+        s: Counter({f: x for f, x in row.items() if x >= value})
+        for s, row in rows.items()
+    }
 
 
 def project(counters, reference, strict=False):
     if not reference:
-        return {s:row.copy() for s,row in counters.items()}, {}
+        return {s: row.copy() for s, row in counters.items()}, {}
     lookup = {}
     out = {}
     for name, row in counters.items():
@@ -253,7 +307,8 @@ def project(counters, reference, strict=False):
                     else {
                         label
                         for ref, label in reference.items()
-                        if ref.startswith(ends[0]) and (len(ends) == 1 or ref.endswith(ends[-1]))
+                        if ref.startswith(ends[0])
+                        and (len(ends) == 1 or ref.endswith(ends[-1]))
                     }
                 )
                 lookup[seq] = next(iter(hits)) if len(hits) == 1 else "Unassigned"
@@ -291,8 +346,15 @@ def uchime(rows, threads):
         )
         if run.returncode:
             raise ValueError(run.stderr[-250:])
-        keep = {s.strip() for s in (path / "kept.fa").read_text().splitlines() if not s.startswith(">")}
-        return {s: Counter({f: n for f, n in x.items() if f in keep}) for s, x in rows.items()}
+        keep = {
+            s.strip()
+            for s in (path / "kept.fa").read_text().splitlines()
+            if not s.startswith(">")
+        }
+        return {
+            s: Counter({f: n for f, n in x.items() if f in keep})
+            for s, x in rows.items()
+        }
 
 
 def trim_primers(raw, primers, method, mismatches):
@@ -301,13 +363,67 @@ def trim_primers(raw, primers, method, mismatches):
         for (seq, q), primer in zip(pair, primers):
             n = len(primer)
             if len(seq) <= n or (
-                method == "anchored" and sum(a != b for a, b in zip(seq, primer)) > mismatches
+                method == "anchored"
+                and sum(a != b for a, b in zip(seq, primer)) > mismatches
             ):
                 return ()
             result.append((seq[n:], q[n:]))
         return tuple(result)
 
     return {s: [p for pair in reads if (p := trim(pair))] for s, reads in raw.items()}
+
+
+def read_choices(rows, grid):
+    """Validate native FASTQ settings against the tools available in this run."""
+    options, details, names = {}, {}, set()
+    for r in rows:
+        step, tool, value, name = (r[k] for k in ("step", "tool", "setting", "id"))
+        if step == "minimum_count":
+            step = "denoising"
+        if step not in grid:
+            raise ValueError(f"Unknown step {step}. Available steps: {', '.join(grid)}")
+        allowed = {t for t, _ in grid[step]}
+        if step == "trimming":
+            allowed.update(("fixed front", "truncate"))
+        if step == "read_use" and "overlap" in allowed:
+            allowed.add("exact overlap")
+        if tool not in allowed:
+            raise ValueError(f"{step}: choose one of {', '.join(sorted(allowed))}")
+        if tool in (
+            "fixed front",
+            "truncate",
+            "fixed tail",
+            "exact minimum",
+            "overlap",
+            "exact overlap",
+            "minimum length",
+            "VSEARCH UNOISE",
+            "quality tail",
+            "mean quality",
+        ):
+            value = int(value)
+            if value < (0 if tool == "minimum length" else 1) or (
+                tool in ("mean quality", "quality tail") and value > 93
+            ):
+                raise ValueError(f"Invalid setting for {tool}")
+        elif tool in ("expected errors", "VSEARCH OTU"):
+            value = float(value)
+            if not 0 < value < float("inf") or (tool == "VSEARCH OTU" and value > 1):
+                raise ValueError(f"Invalid setting for {tool}")
+        else:
+            lookup = {str(v): v for t, v in grid[step] if t == tool}
+            if value not in lookup:
+                raise ValueError(f"{tool}: choose {', '.join(lookup)}")
+            value = lookup[value]
+        option = tool, value
+        if name in names or (step, option) in details:
+            raise ValueError("Duplicate choice ID or setting")
+        names.add(name)
+        options.setdefault(step, []).append(option)
+        details[step, option] = r
+    if any(set(r.get("excludes", "").split()) - names for r in rows):
+        raise ValueError("Unknown incompatible choice ID")
+    return options, details
 
 
 def sweep(
@@ -322,6 +438,8 @@ def sweep(
     steps,
     primers=None,
     databases=None,
+    custom=None,
+    rate=0.1,
 ):
     rng = random.Random(seed)
     paired = len(next(iter(raw.values()))[0]) == 2
@@ -339,11 +457,37 @@ def sweep(
         grid["database"] = [(name, "as supplied") for name in databases]
     if reference:
         grid["classifier"] = [("exact match", 0), ("unique prefix", 0)]
-    grid["offtarget"] = [("minimum length", 0), ("minimum length", 50), ("minimum length", 75)]
-    selected = steps or [k for k in primary if len(grid[k]) > 1]
-    if len(set(selected)) != len(selected) or any(len(grid.get(k, [])) < 2 for k in selected):
+    grid["offtarget"] = [
+        ("minimum length", 0),
+        ("minimum length", 50),
+        ("minimum length", 75),
+    ]
+    overrides, details = read_choices(custom or [], grid)
+    grid.update(overrides)
+
+    def valid(plan):
+        entries = [details[k, v] for k, v in plan.items() if (k, v) in details]
+        ids = {r["id"] for r in entries}
+        return not any(
+            ids.intersection(r.get("excludes", "").split()) for r in entries
+        ) and not (plan["read_use"][0] == "join" and plan["denoising"][0] == "DADA2")
+
+    minimum_only = all(t == "exact minimum" for t, v in grid["denoising"])
+    if steps and "minimum_count" in steps and not minimum_only:
+        raise ValueError("Use denoising when comparing external tools")
+    selected = (
+        [("denoising" if k == "minimum_count" else k) for k in steps]
+        if steps
+        else [k for k in (overrides or primary) if len(grid[k]) > 1]
+    )
+    if not selected:
+        raise ValueError("Provide at least two settings for a step")
+
+    if len(set(selected)) != len(selected) or any(
+        len(grid.get(k, [])) < 2 for k in selected
+    ):
         raise ValueError(
-            f"Choose distinct supported steps. Available here: {', '.join(k for k in grid if len(grid[k]) > 1)}"
+            f"Invalid or repeated step in {selected}. Available here: {', '.join('minimum_count' if k == 'denoising' and minimum_only else k for k in grid if len(grid[k]) > 1)}"
         )
     halves = [{}, {}]
     for s, pairs in raw.items():
@@ -361,8 +505,16 @@ def sweep(
             database=(next(iter(databases)) if databases else "default", "as supplied"),
             offtarget=("minimum length", 0),
         )
-        if dada and frozen["read_use"][0] == "join":
+        if dada and frozen["read_use"][0] == "join" and "read_use" not in overrides:
             frozen["read_use"] = grid["read_use"][0]
+        for _ in range(1000):
+            frozen.update({k: rng.choice(v) for k, v in overrides.items()})
+            if valid(frozen):
+                break
+        else:
+            raise ValueError(
+                "No compatible FASTQ background. Check choices.tsv and excludes."
+            )
 
         @lru_cache(maxsize=12)
         def upstream(source, primer, choices):
@@ -381,11 +533,19 @@ def sweep(
             prev, history = upstream(source, primer, choices[:-1])
             step = primary[len(choices) - 1]
             nxt = {
-                s: [result for pair in pairs if (result := process(pair, step, *choices[-1]))]
+                s: [
+                    result
+                    for pair in pairs
+                    if (result := process(pair, step, *choices[-1], rate))
+                ]
                 for s, pairs in prev.items()
             }
             return nxt, history + [
-                (step, {s: len(v) for s, v in prev.items()}, {s: len(v) for s, v in nxt.items()})
+                (
+                    step,
+                    {s: len(v) for s, v in prev.items()},
+                    {s: len(v) for s, v in nxt.items()},
+                )
             ]
 
         @lru_cache(maxsize=16)
@@ -399,7 +559,7 @@ def sweep(
             )
             return result, history + [
                 (
-                    "denoising",
+                    "minimum_count" if minimum_only else "denoising",
                     {s: len(v) for s, v in prev.items()},
                     {s: sum(r.values()) for s, r in result.items()},
                 )
@@ -409,10 +569,17 @@ def sweep(
             base = dict(frozen)
             if step == "errors":
                 base["denoising"] = ("DADA2", "independent")
-            design = [("choice", 0, opt) for opt in grid[step]]
+            design = [
+                ("choice", 0, opt) for opt in grid[step] if valid({**base, step: opt})
+            ]
             design += [
                 (role, i, base[step])
-                for role, i in (("repeat1", 0), ("repeat2", 1), ("half1", 2), ("half2", 3))
+                for role, i in (
+                    ("repeat1", 0),
+                    ("repeat2", 1),
+                    ("half1", 2),
+                    ("half2", 3),
+                )
             ]
             for role, source, option in design:
                 plan = {**base, step: option}
@@ -420,20 +587,38 @@ def sweep(
                 info = dict(
                     dataset=dataset,
                     background=str(bg),
-                    step=step,
+                    step="minimum_count"
+                    if minimum_only and step == "denoising"
+                    else step,
                     tool=option[0],
                     setting=str(option[1]),
                     role=role,
-                    reason="Predeclared pilot levels for retention and feature sensitivity",
+                    reason=details.get((step, option), {}).get(
+                        "reason",
+                        "Predeclared pilot levels for retention and feature sensitivity",
+                    ),
                     configuration=json.dumps(
-                        {k: v for k, v in plan.items() if k in grid}, sort_keys=True
+                        {
+                            (
+                                "minimum_count"
+                                if minimum_only and k == "denoising"
+                                else k
+                            ): v
+                            for k, v in plan.items()
+                            if k in grid
+                        },
+                        sort_keys=True,
                     ),
                 )
                 try:
-                    final, history = finish(source, plan["primers"], choices, plan["errors"][1])
+                    final, history = finish(
+                        source, plan["primers"], choices, plan["errors"][1]
+                    )
                     if step in primary[:3] or step == "primers":
                         cut = 0 if step == "primers" else primary.index(step) + 1
-                        immediate = frequencies(upstream(source, plan["primers"], choices[:cut])[0])
+                        immediate = frequencies(
+                            upstream(source, plan["primers"], choices[:cut])[0]
+                        )
                     else:
                         immediate = final
                     for stage in ("chimera", "offtarget"):
@@ -442,12 +627,22 @@ def sweep(
                             final = uchime(final, threads)
                         if stage == "offtarget" and plan[stage][1]:
                             final = {
-                                s: Counter({f: n for f, n in row.items() if len(f) >= plan[stage][1]})
+                                s: Counter(
+                                    {
+                                        f: n
+                                        for f, n in row.items()
+                                        if len(f) >= plan[stage][1]
+                                    }
+                                )
                                 for s, row in final.items()
                             }
                         if stage in grid:
                             history = history + [
-                                (stage, before, {s: sum(r.values()) for s, r in final.items()})
+                                (
+                                    stage,
+                                    before,
+                                    {s: sum(r.values()) for s, r in final.items()},
+                                )
                             ]
                         if step == stage:
                             immediate = final
@@ -461,10 +656,19 @@ def sweep(
                             (
                                 "classification",
                                 before,
-                                {s: sum(x.values()) - x["Unassigned"] for s, x in output.items()},
+                                {
+                                    s: sum(x.values()) - x["Unassigned"]
+                                    for s, x in output.items()
+                                },
                             )
                         ]
-                    yield info, {"immediate": direct, "final": output}, history, {**early, **mapping}, ""
+                    yield (
+                        info,
+                        {"immediate": direct, "final": output},
+                        history,
+                        {**early, **mapping},
+                        "",
+                    )
                 except (ValueError, OSError, subprocess.SubprocessError) as exc:
                     yield info, {}, [], {}, str(exc)
         upstream.cache_clear()

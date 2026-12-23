@@ -443,6 +443,14 @@
     <h1>Which processing steps change the counts?</h1>
     <p id="intro"></p>
     <p id="warning"></p>
+    <p class="callout" id="alert" hidden></p>
+    <details id="sampling" hidden><summary>How many reads were analyzed?</summary><div class="scroll" id="inventory"></div></details>
+    <section id="survival" hidden><h2>Does my conclusion survive?</h2>
+    <p id="contrast"></p><div class="scroll" id="conclusions"></div>
+<label>Inspect a feature<select id="taxon"></select></label>
+<div id="byRun" class="scroll"></div>
+<p>Each feature uses the assigned sample counts. Missing tests are unavailable, never counted as non-significant. Small effects can cross zero without evidence of a change.</p>
+    <details><summary>ALDEx3 pipeline coverage</summary><div class="scroll" id="daRuns"></div></details></section>
     <section>
       <div class="bar">
         <label>Dataset<select id="dataset"></select></label>
@@ -462,8 +470,8 @@
         >
         <label
           >Noise reference<select id="noise">
-            <option value="noise_floor">Higher available floor</option>
-            <option value="repeat_floor">Rerun</option>
+            <option value="noise_floor">Sampling noise (requires halves)</option>
+            <option value="repeat_floor">Rerun variability only</option>
             <option value="half_floor">Random halves</option>
           </select></label
         >
@@ -481,6 +489,7 @@
         comparison. The orange marker is omitted when no noise comparison is available.</small
       >
     </section>
+    <section id="advice"><h2>What should I do?</h2><p id="reviewNote"></p><div id="decisions"></div></section>
     <section id="detail">
       <div class="eyebrow">Step breakdown · all eligible backgrounds</div>
       <h2 id="name"></h2>
@@ -602,6 +611,14 @@
       " runs with empty samples · " +
       s.omitted +
       " omitted comparisons";
+    $("alert").hidden=!s.warnings.length;
+    $("alert").textContent=s.warnings.join(" ");
+    $("sampling").hidden=!p.sampling.length;
+    table("inventory",["Sample","Available fragments","Analyzed","Sampled out"],p.sampling.map(r=>[r.sample,r.available,r.analyzed,r.sampled_out]));
+    if(p.sampling.length){
+      const total=k=>p.sampling.reduce((n,r)=>n+r[k],0);
+      $("intro").textContent+=" · "+exact(total("analyzed"))+" of "+exact(total("available"))+" fragments analyzed";
+    }
     $("problems").open = !!(s.failed + s.empty + s.omitted);
     $("guide").textContent = "Study design guide · " + p.catalog.length + " candidate steps";
     for (const d of new Set(p.runs.map((r) => r.dataset))) $("dataset").add(new Option(d, d));
@@ -1005,6 +1022,33 @@
       const match = (r) => r.measure === measure && r.stage === stage && r.dataset === dataset;
       const data = p.impact.filter(match).sort((a, b) => b.total - a.total);
       $("detail").hidden = !data.length;
+      const fits=p.conclusion_runs.filter(r=>r.dataset===dataset);
+      $("survival").hidden=!fits.length;
+      if(fits.length){
+        $("contrast").textContent="ALDEx3 · "+o.case+" minus "+o.control+" · "+fits.filter(r=>r.status==="tested").length+" of "+fits.length+" choice runs tested. Log₂ effect range and BH-adjusted p < 0.05 within each run. Counts are correlated sensitivity checks, not independent replications.";
+        table("conclusions",["Feature","Conclusion","Tested / planned","Positive","Negative","BH < 0.05","Min effect","Max effect"],p.conclusions.filter(r=>r.dataset===dataset).map(r=>[r.feature,r.conclusion,r.tested+" / "+r.planned,r.positive,r.negative,r.significant,num(r.minimum),num(r.maximum)]));
+        const feature=$("taxon");
+        feature.replaceChildren(...p.conclusions.filter(r=>r.dataset===dataset).map(r=>new Option(r.feature,r.feature)));
+        feature.onchange=()=>{
+          const rows=new Map(p.effects.filter(v=>v[0]===dataset&&v[1]===feature.value).map(v=>[v[2],v]));
+          table("byRun",["Run","Method","Setting","Mean log₂ effect","BH-adjusted p","Result"],fits.map(r=>{
+            const v=rows.get(r.run),valid=v&&v[3]!==""&&v[4]!=="";
+            return [r.run,r.tool,r.setting,num(v?.[3]),num(v?.[4]),!valid?"Unavailable":v[4]<.05?"BH < 0.05":"BH ≥ 0.05"]
+          }))
+        };feature.onchange();
+        table("daRuns",["Run","Step","Method","Setting","Status","Reason"],fits.map(r=>[r.run,r.step,r.tool,r.setting,r.status,r.reason]));
+      }
+      $("reviewNote").textContent="Final matrix · "+$("metric").selectedOptions[0].text+". These are descriptive checks against the split reference, not tests of equivalence. Feature labels can be sequences rather than taxa.";
+      $("decisions").replaceChildren();
+      const guidance=p.decisions.filter(r=>r.dataset===dataset&&r.measure===measure);
+      for(const step of new Set(p.runs.filter(r=>r.dataset===dataset).map(r=>r.step))){
+        const r=guidance.find(x=>x.step===step);
+        const card=el("div","");card.style.cssText="border-top:1px solid #d6e0e8;padding:12px 0;overflow-wrap:anywhere";
+        card.append(el("b",pretty(step)+" · "+(r?.assessment||"Not assessable")),el("p",r?.action||"No complete comparisons for this measure. Review failed runs and eligibility."));
+        if(r?.samples)card.append(el("div","Most affected samples · "+r.samples));
+        if(r?.features)card.append(el("small","Largest feature contributions · "+r.features));
+        $("decisions").append(card)
+      }
       $("chart").replaceChildren();
       $("headline").textContent = "";
       $("hint").textContent = data.length
@@ -1029,6 +1073,7 @@
         : data.some((r) => r.total)
           ? "No varying step has multiple methods in every eligible background. Inspect individual backgrounds below."
           : "No measurable differences for these choices.";
+      if(data.some(r=>r.noise_floor===""))$("headline").textContent+=" Sampling noise is unavailable for "+data.filter(r=>r.noise_floor==="").length+" of "+data.length+" steps. The ranking describes observed spread only.";
       const max = biggest(data.map((r) => Math.max(r.total, +r[noise]))) || 1;
       if (!data.some((r) => r.step === selected)) selected = (lead || data[0]).step;
       for (const r of data) {
@@ -1043,6 +1088,8 @@
           track.append(mark);
         }
         const label = el("span", share(r));
+        const marker=el("small",r[noise]===""?"No noise estimate":(noise==="repeat_floor"?"Rerun only · ":"Reference · ")+num(r[noise]));
+        marker.style.display="block";label.append(marker);
         label.className = "share";
         b.append(el("b", pretty(r.step)), track, el("strong", num(r.total)), label);
         b.title = "Across " + num(r.across) + " · within " + num(r.within) + " · floor " + num(r[noise]);
@@ -1065,14 +1112,14 @@
         " · " +
         row.excluded_samples +
         " excluded sample comparisons. " +
-        (row.across_estimable ? "" : "At least one background has a single method. ");
+        (row.across_estimable ? "" : "At least one background has a single method. ")+(row.low95===""?"Interval withheld. At least six matched independent units and a consistent panel are required.":"");
       table(
         "stats",
         [
           "Across",
           "Within",
           "Total",
-          "95% interval for total",
+          row.low95===""?"Interval unavailable":"95% interval for total",
           "Across share",
           "Background range",
           "Rerun",

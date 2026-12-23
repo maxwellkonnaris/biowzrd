@@ -2,11 +2,11 @@
 
 ## Start with the example
 
-Extract a standalone archive to a writable project folder. Open **biowzrd** or **biowzrd.exe** in the extracted **native** folder. The application starts a local browser session. It creates **biowzrd-workspace** beside the executable. Keep the terminal open and choose **Preview GEO study → Download and check → Open report**. On systems without a file association, run **./biowzrd** in that folder. Use **Ctrl+C** in the terminal to stop the session after jobs finish.
+Extract a standalone archive to a writable project folder. Open **biowzrd** or **biowzrd.exe** in the extracted **native** folder. The application starts a local browser session. It creates **biowzrd-workspace** beside the executable. Keep the terminal open and choose **Which step changed my counts? → Demo → Run tool → Open report**. On systems without a file association, run **./biowzrd** in that folder. Use **Ctrl+C** in the terminal to stop the session after jobs finish.
 
-For a quality audit, choose **Check a folder** under Start here. Start with **Open quality demo** or browse to a study folder and choose a separate output folder. [See accepted inputs and interpretation](quality.md).
+For a quality audit, choose **Check a folder** under **More tools**. Start with **Open quality demo** or browse to a study folder and choose a separate output folder. [See accepted inputs and interpretation](quality.md).
 
-For a real dataset, choose **Preview GEO study** and follow [the public study guide](public-studies.md). The first click only previews the files. Downloads require confirmation.
+For a real dataset, choose **More tools → Download and check → Preview GEO study** and follow [the public study guide](public-studies.md). The first click only previews the files. Downloads require confirmation.
 
 For a different offline demo, choose **Study analysis → Run example**. That example pairs eight synthetic sample IDs across a four-feature count matrix, a sample sheet and 16 tiny read files. Expect 783 counts and 16 reads. The counts were supplied independently. You can find them in the results folder alongside the report and reuse them as inputs. The default example is descriptive. Use the example-da pipeline with ALDEx3 to test a contrast.
 
@@ -54,10 +54,10 @@ biowzrd enrich selected.txt tested.txt pathways.gmt -o enrichment
 
 ## Installation options
 
-The standalone app bundles a Python interpreter, NumPy, Biopython and tokenizers. All 51 catalog entries are visible. **Check installation** reports what else is present. The optional Python **full** extra installs the Python analysis, tree, tokenizer, MCP and embedding libraries together. In a clean environment with sufficient disk space, use the following command with the wheel from the universal archive.
+The standalone app bundles a Python interpreter, NumPy, Biopython and tokenizers. Expand **More tools** or search for a command. **Check installation** reports what else is present. The optional Python **full** extra installs the Python analysis, tree, tokenizer, MCP and embedding libraries together. In a clean environment with sufficient disk space, use the following command with the wheel from the universal archive.
 
 ~~~sh
-python -m pip install "biowzrd-0.10.0rc2-py3-none-any.whl[full]"
+python -m pip install "biowzrd-0.11.0rc1-py3-none-any.whl[full]"
 biowzrd doctor
 ~~~
 

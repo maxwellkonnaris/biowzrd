@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "biowzrd"
-version = "0.10.0rc2"
+version = "0.11.0rc1"
 description = "Reproducible public sequencing analysis, study imports, assay QC and ALDEx3 workflows"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -38,7 +38,7 @@ packages = ["src/biowzrd"]
 "microbiomecounts/run_dada2.R" = "biowzrd/resources/run_dada2.R"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/biowzrd/", "LICENSE", "README.md", "docs/", "tests/", "plotting/theme.R", "microbiomecounts/run_dada2.R", "pyproject.toml"]
+include = ["src/biowzrd/", "LICENSE", "README.md", "CITATION.cff", "CHANGELOG.md", "docs/", "tests/", "plotting/theme.R", "microbiomecounts/run_dada2.R", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "microbiomecounts/tests"]

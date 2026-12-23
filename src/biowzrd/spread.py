@@ -54,7 +54,7 @@ def vector(row, metric, half=False):
 
 
 def interval(values, rng, draws):
-    if len(values) < 2:
+    if len(values) < 6:
         return "", ""
     a = sorted(fmean(rng.choices(values, k=len(values))) for _ in range(draws))
     return a[int(0.025 * draws)], a[math.ceil(0.975 * draws) - 1]
@@ -124,7 +124,7 @@ def summarize(design, matrices, blocks, seed, draws):
                                 (a.get(f, 0) - b.get(f, 0)) ** 2
                                 for f in a.keys() | b.keys()
                             )
-                            / 2
+                            / (4 if kind == "half" and metric != "richness" else 2)
                         )
                     samples[name] = (*parts, *noise)
                 valid = {
@@ -240,7 +240,9 @@ def summarize(design, matrices, blocks, seed, draws):
                 total=across + within,
                 across_share=across / (across + within) if across + within else "",
                 **noise,
-                noise_floor=max((x for x in noise.values() if x != ""), default=""),
+                noise_floor=max(noise["half_floor"], noise["repeat_floor"] or 0)
+                if noise["half_floor"] != ""
+                else "",
                 low95=lo,
                 high95=hi,
                 background_min=min(totals),

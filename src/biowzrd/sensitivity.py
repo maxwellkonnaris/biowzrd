@@ -83,6 +83,10 @@ def imported(folder):
         raise ValueError(
             "Use one consistent count unit. Separate estimates, counts and proportions."
         )
+    if (folder / "ampliseq.tsv").is_file() and not (folder / "counts.tsv").is_file():
+        from . import ampliseq
+
+        return ampliseq.load(folder, design)
     mappings = {}
     for r in records(folder, "feature_map.tsv", "run feature shared"):
         key = r["run"], r["feature"]
@@ -147,7 +151,8 @@ def imported(folder):
     return design, matrices, tracking, mappings, statuses
 
 
-def pilot(folder, options):
+def pilot(folder, options, inventory):
+    custom = list(records(folder, "choices.tsv", "id step tool setting reason"))
     design, matrices, tracking, mappings, errors, truth = [], {}, [], {}, {}, {}
     primers = None
     databases = {}
@@ -167,7 +172,14 @@ def pilot(folder, options):
                 raise ValueError("Expected unique ACGT sequences in reference.tsv")
             reference[seq] = r["shared"]
         datasets = [
-            ("Reads", amplicons.collect(folder), {}, next(iter(databases.values()), {}))
+            (
+                "Reads",
+                amplicons.collect(
+                    folder, options["reads_per_sample"], options["seed"], inventory
+                ),
+                {},
+                next(iter(databases.values()), {}),
+            )
         ]
     for dataset, raw, expected, reference in datasets:
         if options["demo"]:
@@ -200,6 +212,8 @@ def pilot(folder, options):
             options["steps"],
             primers,
             databases,
+            custom,
+            options["max_mismatch_rate"],
         ):
             run = f"R{len(design) + 1:06d}"
             design.append(dict(run=run, **info))
@@ -407,6 +421,120 @@ def runtime(options):
     return env
 
 
+def decisions(result, status, design):
+    """Descriptive triage. A comparison with a noise reference is not a test."""
+    issues = Counter(
+        (r["dataset"], r["step"])
+        for r, s in zip(design, status)
+        if r["role"] == "choice" and s["status"] != "finished"
+    )
+
+    def movers(rows, field):
+        grouped = defaultdict(Counter)
+        for r in rows:
+            if r["stage"] == "final":
+                grouped[r["dataset"], r["step"], r["measure"]][r[field]] += r["total"]
+        return grouped
+
+    samples = movers(result["sample_sensitivity"], "sample")
+    features = movers(result["feature_sensitivity"], "feature")
+    out = []
+    for r in result["step_impact"]:
+        if r["stage"] != "final":
+            continue
+        d, step, measure = r["dataset"], r["step"], r["measure"]
+        noise = r["noise_floor"]
+        if issues[d, step] or r["excluded_samples"]:
+            label = "Review losses"
+            action = "Inspect empty or excluded samples and failed runs before choosing a setting."
+        elif measure == "richness":
+            label = "Depth-dependent"
+            action = "Check feature detection at comparable depth. Half-depth richness does not estimate full-depth noise."
+        elif noise == "":
+            label = "No noise estimate"
+            action = "Collect complete split controls before judging practical impact."
+        elif r["total"] > noise:
+            label = "Above reference"
+            action = "Fix and report the method and setting. Check the most affected samples and features."
+        else:
+            label = "Within reference"
+            action = "Use a consistent prespecified choice. No larger change than this reference was observed."
+
+        def top(group):
+            return " | ".join(
+                f for f, v in group[d, step, measure].most_common(3) if v > 0
+            )
+
+        out.append(
+            dict(
+                dataset=d,
+                step=step,
+                measure=measure,
+                assessment=label,
+                action=action,
+                noise=noise,
+                samples=top(samples),
+                features=top(features),
+            )
+        )
+    return out
+
+
+def export_matrix(root, run, matrices):
+    cols = matrices.get(run, {}).get("final")
+    if not cols:
+        raise ValueError(f"No final counts for {run}. Choose a run from design.tsv.")
+    samples = sorted(cols)
+    features = sorted(
+        {
+            f
+            for x in cols.values()
+            for f, v in x.items()
+            if v and f not in spread.RESERVED
+        }
+    )
+    if not features or "feature" in samples:
+        raise ValueError(
+            "Need nonempty assigned counts and sample IDs distinct from feature"
+        )
+    tables.write_rows(
+        root / "matrix.tsv",
+        ({"feature": f, **{s: cols[s].get(f, 0) for s in samples}} for f in features),
+    )
+    ids = {f: i for i, f in enumerate(features)}
+    data = [
+        [ids[f], j, v]
+        for j, s in enumerate(samples)
+        for f, v in sorted(cols[s].items())
+        if f in ids and v
+    ]
+
+    def labels(names):
+        return [dict(id=n, metadata=None) for n in names]
+
+    from datetime import datetime, timezone
+
+    with tables.output(root / "matrix.biom") as stream:
+        json.dump(
+            dict(
+                id=run,
+                format="Biological Observation Matrix 1.0.0",
+                format_url="http://biom-format.org",
+                type="OTU table",
+                generated_by="biowzrd",
+                date=datetime.now(timezone.utc).isoformat(),
+                matrix_type="sparse",
+                matrix_element_type="float",
+                shape=[len(features), len(samples)],
+                rows=labels(features),
+                columns=labels(samples),
+                data=data,
+            ),
+            stream,
+            allow_nan=False,
+        )
+
+
 def sensitivity(
     output,
     inputs=None,
@@ -422,9 +550,23 @@ def sensitivity(
     container_digest=None,
     database_release=None,
     expected=None,
+    reads_per_sample=5000,
+    max_mismatch_rate=0.1,
+    export_run=None,
+    case=None,
+    control=None,
+    da_draws=128,
+    gamma=0.0,
 ):
     opts = dict(
         assay=assay,
+        reads_per_sample=reads_per_sample,
+        max_mismatch_rate=max_mismatch_rate,
+        export_run=export_run,
+        case=case,
+        control=control,
+        da_draws=da_draws,
+        gamma=gamma,
         demo=demo,
         backgrounds=backgrounds,
         seed=seed,
@@ -446,6 +588,22 @@ def sensitivity(
         raise ValueError(
             "Choose a demo or one input directory, 1–100 backgrounds and 1–10000 resamples"
         )
+    if reads_per_sample < 1 or not 0 <= max_mismatch_rate <= 0.2:
+        raise ValueError(
+            "Set a positive sample limit and a mismatch rate between 0 and 0.2"
+        )
+    if (case is not None or control is not None) and (
+        not case
+        or not control
+        or case == control
+        or demo
+        or not 2 <= da_draws <= 100000
+        or not math.isfinite(gamma)
+        or gamma < 0
+    ):
+        raise ValueError(
+            "Provide distinct --case and --control with groups.tsv, valid draws and nonnegative gamma"
+        )
     if container_digest and not re.fullmatch(r"sha256:[0-9a-f]{64}", container_digest):
         raise ValueError("Use a full sha256 container digest")
     folder = Path(inputs).resolve(strict=True) if inputs else None
@@ -461,6 +619,11 @@ def sensitivity(
     if not precomputed and assay != "amplicon":
         raise ValueError("This assay requires sparse design.tsv and counts.tsv inputs")
     env = runtime(opts)
+    if case:
+        from . import aldex
+
+        env["aldex"] = aldex.runtime()
+    inventory = []
     if expected and (env != expected["environment"] or hashes != expected["inputs"]):
         raise ValueError("Runtime or inputs changed since the original experiment")
     with tools.workdir(output) as root:
@@ -470,7 +633,9 @@ def sensitivity(
             for r in records(folder, "truth.tsv", "dataset sample feature count"):
                 truth[r["dataset"], r["sample"]][r["feature"]] = number(r["count"])
         else:
-            design, matrices, tracking, mappings, errors, truth = pilot(folder, opts)
+            design, matrices, tracking, mappings, errors, truth = pilot(
+                folder, opts, inventory
+            )
         blocks = {}
         for r in records(folder, "blocks.tsv", "dataset sample block"):
             key = r["dataset"], r["sample"]
@@ -502,6 +667,8 @@ def sensitivity(
             design, samples, result["backgrounds"], blocks
         )
         sections = dict(
+            sampling=inventory,
+            decisions=decisions(result, status, design),
             method_results=methods,
             design=design,
             run_status=status,
@@ -514,6 +681,24 @@ def sensitivity(
             truth_comparison=accuracy,
             **result,
         )
+        if case:
+            from . import stability
+
+            sections.update(
+                stability.compare(
+                    folder,
+                    design,
+                    matrices,
+                    blocks,
+                    case,
+                    control,
+                    seed,
+                    da_draws,
+                    gamma,
+                )
+            )
+        if export_run:
+            export_matrix(root, export_run, matrices)
         if samples:
             sections["counts"] = long_rows(matrices)
         sections["effects"] = result["step_impact"]
@@ -544,7 +729,45 @@ def sensitivity(
             datasets=len({r["dataset"] for r in design}),
             mode="Imported" if precomputed else "Synthetic" if demo else "FASTQ",
         )
+        failed = summary["empty"] + summary["failed"]
+        warnings = []
+        affected = sum(
+            s["status"] != "finished"
+            for r, s in zip(design, status)
+            if r["role"] == "choice"
+        )
+        choices = sum(r["role"] == "choice" for r in design)
+        if failed * 2 >= len(status) or (choices and affected * 2 >= choices):
+            warnings.append(
+                f"Warning: {failed} of {len(status)} runs failed or contained empty samples. Review read retention and settings before drawing conclusions."
+            )
+        if not result["step_impact"]:
+            warnings.append(
+                "No complete comparisons. Inspect the design, samples and run status."
+            )
+        if case and any(r["status"] != "tested" for r in sections["conclusion_runs"]):
+            warnings.append(
+                "ALDEx3 could not test every choice. See conclusion_runs.tsv."
+            )
+        summary["warnings"] = warnings
         plot = dict(
+            decisions=sections["decisions"],
+            sampling=inventory,
+            conclusions=sections.get("conclusions", []),
+            effects=[
+                [
+                    r[k]
+                    for k in (
+                        "dataset",
+                        "feature",
+                        "run",
+                        "mean_log2_effect",
+                        "p_adj_bh",
+                    )
+                ]
+                for r in sections.get("pipeline_effects", [])
+            ],
+            conclusion_runs=sections.get("conclusion_runs", []),
             omitted=result["omitted"],
             impact=result["step_impact"],
             backgrounds=result["backgrounds"],
@@ -578,6 +801,8 @@ def sensitivity(
         notes = [
             "The bars describe variation over the tested choices. Each method has equal weight and its settings divide that weight equally. Differences also depend on the range and stringency of those settings.",
             "A background holds other processing choices fixed. Method means average the settings in that background. The outcome tables show observed sample totals and averages before block weighting.",
+            "A missing split control means no sampling-noise estimate. Reruns describe repeatability only. Split differences in counts and proportions are scaled to full depth assuming independent sampling. Richness remains a half-depth diagnostic.",
+            "Intervals require six or more independent units with the same unit set across backgrounds. Noise comparisons are descriptive, not formal tests or evidence of equivalence.",
             "Each sample contributes equally unless a block table groups repeated measures. Intervals resample independent units and hold backgrounds fixed.",
             "Empty samples contribute to depth and richness. Their proportions are undefined. Failed sweeps are listed separately. An unavailable floor is not zero.",
             "The pilot compares observed sequence identities unless a mapping is provided. Different trimmed lengths can create different features. Sensitivity alone cannot identify the most accurate choice.",
@@ -589,8 +814,17 @@ def sensitivity(
                 total=len(sections[k]),
                 columns=len(sections[k][0]),
             )
-            for k in ("step_impact", "method_results", "sample_sensitivity", "omitted")
-            if sections[k]
+            for k in (
+                "step_impact",
+                "method_results",
+                "sample_sensitivity",
+                "omitted",
+                "sampling",
+                "decisions",
+                "conclusions",
+                "conclusion_runs",
+            )
+            if sections.get(k)
         ]
         return reports.save(
             root,

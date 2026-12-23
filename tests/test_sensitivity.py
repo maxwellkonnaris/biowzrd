@@ -97,8 +97,8 @@ def test_noise_and_blocks():
     r = spread.summarize(design, matrices, blocks, 4, 200)
     x = r["step_impact"][0]
     assert x["total"] == 5 and x["units"] == 2
-    assert x["repeat_floor"] == 2 and x["half_floor"] == 8
-    assert x["low95"] == 1 and x["high95"] == 9
+    assert x["repeat_floor"] == 2 and x["half_floor"] == 4
+    assert x["low95"] == x["high95"] == ""
 
 
 def test_controls_do_not_inflate_tool_count(tmp_path):
@@ -122,7 +122,7 @@ def test_controls_do_not_inflate_tool_count(tmp_path):
     assert all(
         float(r["across"]) == 0
         for r in read(d / "step_impact.tsv")
-        if r["step"] == "denoising"
+        if r["step"] == "minimum_count"
     )
     assert "/*REPORT*/null" not in (d / "report.html").read_text(encoding="utf8")
     assert json.loads((d / "run.lock.json").read_text())["options"]["seed"] == 42
