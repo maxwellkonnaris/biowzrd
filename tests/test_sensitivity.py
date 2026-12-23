@@ -113,6 +113,8 @@ def test_controls_do_not_inflate_tool_count(tmp_path):
     code, data = cli.run_one(args)
     assert code == 0 and data["summary"]["datasets"] == 2
     assert len(read(d / "design.tsv")) == 128
+    assert json.loads((d / "run.lock.json").read_text())["options"]["gamma"] == 0.5
+    assert any(r["measure"] == "composition" and r["assessment"] in {"Above reference", "Within reference"} for r in read(d / "decisions.tsv"))
     assert len(read(d / "step_reads.tsv")) > 1000
     assert {r["stage"] for r in read(d / "step_impact.tsv")} == {"immediate", "final"}
     assert all(

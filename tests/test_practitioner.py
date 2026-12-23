@@ -127,6 +127,7 @@ def test_ampliseq_bridge(tmp_path):
     out = tmp_path / "report"
     sensitivity.sensitivity(out, root)
     assert {r["feature"] for r in rows(out / "counts.tsv")} == {"ACTG"}
+    assert {r["measure"] for r in rows(out / "step_impact.tsv")} == {"depth"}
     assert all(not r["noise_floor"] for r in rows(out / "step_impact.tsv"))
     reports.verify(out)
     pipelines.replay(out, tmp_path / "repeat", root)
@@ -173,3 +174,204 @@ def test_stability_keeps_missing_runs_and_direction(tmp_path, monkeypatch):
     assert a["conclusion"] == "Direction reverses" and a["tested"] == 2
     assert b["conclusion"] == "Incomplete evidence" and b["planned"] == 3
     assert out["conclusion_runs"][-1]["status"] == "skipped"
+
+
+def test_shared_coordinates_respect_front_trims_and_short_reads():
+    sequence = "ACGT" * 60
+    rows_ = [
+        dict(run=key, step="trimming", configuration=json.dumps({"trimming": trim}))
+        for key, trim in [("a", ["none", 0]), ("b", ["fixed front", 3])]
+    ]
+    counts = {
+        "a": Counter({sequence: 80, sequence + "N" * 10 + "G" * 70: 20, "TTG": 2}),
+        "b": Counter({sequence[3:210]: 100}),
+    }
+    matrices = {k: {"final": {"s": v}} for k, v in counts.items()}
+    mapping = {(k, f): f for k, v in counts.items() for f in v}
+    region = amplicons.align_features(rows_, matrices, mapping)
+    assert (region["start"], region["end"]) == (4, 203)
+    label = mapping["a", sequence]
+    assert label.startswith("SR-") and region["features"][label] == sequence[3:203]
+    assert mapping["b", sequence[3:210]] == label
+    assert matrices["a"]["final"]["s"] == {label: 100, "Unassigned": 2}
+    assert matrices["b"]["final"]["s"] == {label: 100}
+
+
+def test_depth_projection_and_fixed_backgrounds(tmp_path):
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    write(
+        folder / "a.fastq",
+        "".join(f"@id{i}\n{'ACGT'[i % 4] * 80}\n+\n{'I' * 80}\n" for i in range(300)),
+    )
+    for cap in (100, 300):
+        out = tmp_path / str(cap)
+        sensitivity.sensitivity(out, folder, backgrounds=2, reads_per_sample=cap)
+        for row in rows(out / "decisions.tsv"):
+            assert row["analyzed_per_sample"] == str(cap)
+            assert row["available_per_sample"] == "300"
+        for row in rows(out / "step_impact.tsv"):
+            if row["measure"] == "richness":
+                assert row["projected_split_noise"] == ""
+            elif row["half_floor"]:
+                scale = cap / 300 if row["measure"] == "composition" else 300 / cap
+                assert float(row["projected_split_noise"]) == pytest.approx(
+                    float(row["half_floor"]) * scale
+                )
+    assert (tmp_path / "100/design.tsv").read_bytes() == (
+        tmp_path / "300/design.tsv"
+    ).read_bytes()
+
+
+def test_null_signs_are_not_reversals(tmp_path, monkeypatch):
+    write(
+        tmp_path / "groups.tsv",
+        "dataset\tsample\tgroup\nD\tA\tx\nD\tB\tx\nD\tC\ty\nD\tD\ty\n",
+    )
+    runs = [
+        dict(
+            run=str(i),
+            dataset="D",
+            step="s",
+            background="1",
+            tool="m",
+            setting=str(i),
+            role="choice",
+        )
+        for i in (1, 2)
+    ]
+    matrices = {
+        str(i): {"final": {s: {f"f{j}": i for j in range(51)} for s in "ABCD"}}
+        for i in (1, 2)
+    }
+
+    def fake(features, names, values, *args):
+        pos = values[0][0] == 1
+        return (
+            [
+                dict(
+                    feature=f,
+                    mean_log2_effect=1e-6 if pos else -1e-6,
+                    p_adj_bh=0.01 if pos and f == "f50" else 0.9,
+                )
+                for f in features
+            ],
+            {},
+            [],
+        )
+
+    monkeypatch.setattr(stability.aldex, "compare", fake)
+    out = stability.compare(tmp_path, runs, matrices, {}, "x", "y", 42, 128, 0.5)
+    assert Counter(r["conclusion"] for r in out["conclusions"]) == {
+        "Never BH significant": 50,
+        "BH significance changes": 1,
+    }
+
+
+def test_ampliseq_split_and_clustered_results(tmp_path):
+    import gzip
+
+    from biowzrd import ampliseq, reads
+
+    for j in (1, 2):
+        with gzip.open(tmp_path / f"r{j}.fq.gz", "wt") as f:
+            for i in range(9):
+                f.write(f"@pair{i}/{j}\nACGT\n+\nIIII\n")
+    sheet = write(
+        tmp_path / "sheet.tsv",
+        f"sample\tfastq_1\tfastq_2\trun\nA\t{tmp_path / 'r1.fq.gz'}\t{tmp_path / 'r2.fq.gz'}\t1\n",
+    )
+    choices = write(
+        tmp_path / "choices.tsv",
+        "id\tstep\ttool\tsetting\treason\n"
+        "a\tclustering\tVSEARCH\tvsearch_cluster=true vsearch_cluster_id=0.98\tx\n"
+        "b\tclustering\tVSEARCH\tvsearch_cluster=false\ty\n"
+        "c\tdenoising\tDADA2\tsample_inference=pseudo\tx\n"
+        "d\tread_use\tDADA2\tmergepairs_strategy=merge\tx\n",
+    )
+    root = tmp_path / "plan"
+    design.plan(
+        root,
+        choices=choices,
+        ampliseq=[sheet],
+        already_trimmed=True,
+        backgrounds=1,
+        split_reads=True,
+    )
+    halves = []
+    for j in (1, 2):
+        r = rows(root / f"half{j}.tsv")[0]
+        assert r["run"] == "1"
+        halves.append(
+            {pair[0][0] for pair in reads.paired_records(r["fastq_1"], r["fastq_2"])}
+        )
+    assert list(map(len, halves)) == [4, 5] and not halves[0] & halves[1]
+    assert halves[0] | halves[1] == {f"pair{i}/1".encode() for i in range(9)}
+    commands = rows(root / "ampliseq.tsv")
+    assert len(commands) == 6
+    assert "--vsearch_cluster --vsearch_cluster_id 0.98" in commands[0]["command"]
+    assert "--vsearch_cluster" not in commands[1]["command"]
+    for r in commands:
+        assert all(
+            k in r["command"]
+            for k in (
+                "--sample_inference pseudo",
+                "--skip_taxonomy",
+                "--mergepairs_strategy merge",
+            )
+        )
+        cluster = r["clustered"] == "1"
+        d = root / "results" / r["run"] / ("vsearch_cluster" if cluster else "dada2")
+        d.mkdir(parents=True)
+        write(
+            d / ("ASV_post_clustering_filtered.fna" if cluster else "ASV_seqs.fasta"),
+            f">id\n{'G' * 80}\n",
+        )
+        write(
+            d
+            / (
+                "ASV_post_clustering_filtered.table.tsv" if cluster else "ASV_table.tsv"
+            ),
+            f"ASV\tA\nid\t{3 if cluster else 2}\n",
+        )
+    result = ampliseq.load(root, rows(root / "design.tsv"))[1]
+    assert result["R000001"]["final"]["A"]["G" * 80] == 3
+    assert result["R000002"]["final"]["A"]["G" * 80] == 2
+    with pytest.raises(ValueError):
+        ampliseq.flags(
+            dict(step="denoising", tool="DADA2", setting="sample_inference=garbage")
+        )
+
+
+def test_fastq_report_in_chrome(tmp_path):
+    import shutil
+    import subprocess
+
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        pytest.skip("Chrome or Chromium required for browser regression")
+    folder = tmp_path / "reads"
+    folder.mkdir()
+    write(
+        folder / "s.fastq",
+        "".join(f"@r{i}\n{'ACGT' * 25}\n+\n{'I' * 100}\n" for i in range(60)),
+    )
+    out = tmp_path / "report"
+    sensitivity.sensitivity(out, folder, backgrounds=1)
+    dom = subprocess.run(
+        [
+            chrome,
+            "--headless",
+            "--disable-gpu",
+            "--disable-background-networking",
+            f"--user-data-dir={tmp_path / 'profile'}",
+            "--dump-dom",
+            (out / "report.html").as_uri(),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=45,
+    ).stdout.decode()
+    assert 'id="chart"><button' in dom
+    assert "60 of 60 fragments analyzed" in dom
+    assert "Evaluated at 60 of 60" in dom

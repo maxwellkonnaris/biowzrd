@@ -19,12 +19,17 @@ def plan(
     primers=None,
     already_trimmed=False,
     profile="docker",
+    split_reads=False,
 ):
     if not 1 <= backgrounds <= 100 or not dataset.strip():
         raise ValueError("Choose 1 to 100 backgrounds and a dataset label")
     menu = [{**row, "tools": ", ".join(row["tools"])} for row in catalog(assay)]
     allowed = {row["step"] for row in menu}
     allowed.add("minimum_count")
+    if ampliseq:
+        allowed.add("clustering")
+    if split_reads and (not ampliseq or len(ampliseq) != 1):
+        raise ValueError("--split-reads requires exactly one --ampliseq samplesheet")
     if (primers or already_trimmed) and not ampliseq:
         raise ValueError("Primer flags require --ampliseq")
     sections = {"steps": menu}
@@ -116,7 +121,16 @@ def plan(
 
             if assay != "amplicon":
                 raise ValueError("ampliseq requires the amplicon assay")
-            prepare(root, sections, ampliseq, primers, already_trimmed, profile)
+            prepare(
+                root,
+                sections,
+                ampliseq,
+                primers,
+                already_trimmed,
+                profile,
+                split_reads,
+                seed,
+            )
         return reports.save(
             root,
             "audit",

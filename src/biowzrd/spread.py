@@ -60,7 +60,7 @@ def interval(values, rng, draws):
     return a[int(0.025 * draws)], a[math.ceil(0.975 * draws) - 1]
 
 
-def summarize(design, matrices, blocks, seed, draws):
+def summarize(design, matrices, blocks, seed, draws, depths=None, comparable=True):
     rng = random.Random(seed)
     cells = defaultdict(list)
     for r in design:
@@ -98,7 +98,15 @@ def summarize(design, matrices, blocks, seed, draws):
             groups = defaultdict(list)
             for sample in sorted(names):
                 groups[blocks.get((dataset, sample), sample)].append(sample)
-            for metric in METRICS:
+            if not comparable:
+                omitted.append(
+                    dict(
+                        **key,
+                        stage=stage,
+                        reason="No shared forward region of at least 50 bases. Only depth is comparable.",
+                    )
+                )
+            for metric in METRICS if comparable else ("depth",):
                 info = dict(**key, stage=stage, measure=metric)
                 samples = {}
                 for name in sorted(names):
@@ -171,8 +179,23 @@ def summarize(design, matrices, blocks, seed, draws):
                         if all(x[i] is not None for x in samples.values())
                         else ""
                     )
+                projected = ""
+                if (
+                    depths
+                    and metric != "richness"
+                    and floors[1] != ""
+                    and not (names - samples.keys())
+                ):
+                    # Conditional on fixed composition and linear count yield.
+                    projected = math.fsum(
+                        weights[s]
+                        * samples[s][4]
+                        * depths[s] ** (-1 if metric == "composition" else 1)
+                        for s in samples
+                    )
                 row = dict(
                     **info,
+                    projected_split_noise=projected,
                     across=across,
                     within=within,
                     total=across + within,
@@ -227,7 +250,7 @@ def summarize(design, matrices, blocks, seed, draws):
         lo, hi = interval(values, rng, draws)
         noise = {
             k: avg(k) if all(r[k] != "" for r in rows) else ""
-            for k in ("repeat_floor", "half_floor")
+            for k in ("repeat_floor", "half_floor", "projected_split_noise")
         }
         impacts.append(
             dict(

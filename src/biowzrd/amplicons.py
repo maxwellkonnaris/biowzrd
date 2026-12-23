@@ -1,5 +1,6 @@
 """Small, matched amplicon experiments with shared upstream results."""
 
+import hashlib
 import json
 import random
 import subprocess
@@ -24,7 +25,7 @@ def synthetic(seed):
             name = f"S{i + 1}"
             pairs = []
             truth[name] = Counter()
-            for k in range(100):
+            for k in range(600):
                 j = rng.choices(
                     range(6),
                     weights=(
@@ -35,7 +36,7 @@ def synthetic(seed):
                 seq = ref[j]
                 mates = []
                 for side in [seq[:72], seq[::-1].translate(COMPLEMENT)[:72]]:
-                    tail = rng.randrange(0, 7 + index * 5)
+                    tail = 0 if k % 8 == 0 else rng.randrange(0, 7 + index * 5)
                     q = bytes([rng.choice([60, 66, 71])]) * (72 - tail) + b"&" * tail
                     if tail and rng.random() < 0.4:
                         side = side[:-1] + rng.choice([b"A", b"C", b"G", b"T"])
@@ -316,6 +317,63 @@ def project(counters, reference, strict=False):
     return out, lookup
 
 
+def align_features(design, matrices, mappings):
+    """Project all native runs and controls onto one forward-coordinate window."""
+    offsets = {}
+    start, stop = 0, None
+    for row in design:
+        run = row["run"]
+        trim = json.loads(row["configuration"]).get("trimming")
+        front = trim[1] if isinstance(trim, list) and trim[0] == "fixed front" else 0
+        for stage, cols in matrices.get(run, {}).items():
+            offset = 0 if stage == "immediate" and row["step"] == "primers" else front
+            offsets[run, stage] = offset
+            start = max(start, offset)
+            for counts in cols.values():
+                ends = Counter()
+                for seq, n in counts.items():
+                    if seq not in ("Unassigned", "Lost") and n:
+                        end = len(seq.partition("NNNNNNNNNN")[0])
+                        ends[offset + end] += n
+                # Avoid letting one short outlier set the resolution of every run.
+                total, covered = sum(ends.values()), 0
+                for end in sorted(ends, reverse=True):
+                    covered += ends[end]
+                    if covered * 100 >= 95 * total:
+                        stop = end if stop is None else min(stop, end)
+                        break
+    stop = min(stop or 0, start + 200)
+    if stop - start < 50:
+        return None
+    labels = {}
+    assigned = {}
+
+    @lru_cache(maxsize=8192)
+    def identify(seq, offset):
+        region = seq.partition("NNNNNNNNNN")[0][start - offset : stop - offset]
+        if len(region) != stop - start or set(region).difference("ACGT"):
+            return "Unassigned"
+        label = "SR-" + hashlib.sha256(region.encode()).hexdigest()[:12]
+        if labels.setdefault(label, region) != region:
+            raise ValueError("Shared region identifier collision")
+        return label
+
+    for (run, stage), offset in offsets.items():
+        for sample, counts in matrices[run][stage].items():
+            projected = Counter()
+            for seq, n in counts.items():
+                if seq in ("Lost", "Unassigned"):
+                    projected[seq] += n
+                    continue
+                label = identify(seq, offset)
+                assigned[run, seq] = label
+                projected[label] += n
+            matrices[run][stage][sample] = projected
+    for key, sequence in mappings.items():
+        mappings[key] = assigned.get((key[0], sequence), "Unassigned")
+    return dict(start=start + 1, end=stop, features=labels)
+
+
 def uchime(rows, threads):
     pooled = Counter()
     for r in rows.values():
@@ -492,7 +550,7 @@ def sweep(
     halves = [{}, {}]
     for s, pairs in raw.items():
         order = list(pairs)
-        rng.shuffle(order)
+        random.Random(f"{seed}:halves:{s}").shuffle(order)
         halves[0][s], halves[1][s] = order[::2], order[1::2]
     for bg in range(1, backgrounds + 1):
         frozen = {k: rng.choice(grid[k]) for k in primary}
