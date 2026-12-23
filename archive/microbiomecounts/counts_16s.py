@@ -51,7 +51,7 @@ import tempfile
 import shlex
 from typing import List, Dict, Optional, Tuple
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src"))
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -623,7 +623,7 @@ def process_bioprojects(
                     continue
                 sb.write(f"#SBATCH --{key}={val}\n")
             sb.write("\n")
-            driver = Path(__file__).resolve().with_name("run_dada2.R")
+            driver = Path(__file__).resolve().parents[2] / "microbiomecounts" / "run_dada2.R"
             sb.write("set -euo pipefail\n")
             sb.write(shlex.join(["Rscript", "--vanilla", str(driver), biop, str(inputfile),
                                  str(min(threads, cpus)), str(outdir), RDP_DATABASE]) + "\n")

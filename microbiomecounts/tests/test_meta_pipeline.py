@@ -3,7 +3,7 @@ import pytest
 from pathlib import Path
 
 pytest.importorskip("fcntl")
-from microbiomecounts import python_meta as pm
+from archive.microbiomecounts import python_meta as pm
 
 def make_csv(tmp_path, header, rows, delim=","):
     f = tmp_path / "input_meta.csv"

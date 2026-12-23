@@ -5,7 +5,7 @@ import pytest
 from pathlib import Path
 
 pytest.importorskip("fcntl")
-from microbiomecounts import counts_16s as p16
+from archive.microbiomecounts import counts_16s as p16
 
 def make_csv(tmp_path, header, rows, delim=","):
     f = tmp_path / "input.csv"
