@@ -10,6 +10,19 @@ biowzrd replay review -o repeat
 
 Open `review/report.html` offline. The first chart ranks final relative abundance. Click a bar to inspect the tested settings, background range and features. Switch to depth, number of features present or feature counts. Compare the intermediate and final views to see whether downstream processing attenuated a change. Inspect empty samples, missing controls and omissions before interpreting ranks. The [matrix benchmark](benchmark.md) still provides paired tests, detection and profile distances for named pipelines.
 
+## Read the automatic method comparison
+
+The report opens with the largest measured step that has multiple methods in every contributing background, when available. Each bar shows total variance and the percentages explained by differences between method averages and by changing settings within methods. These shares apply to that step and the tested settings. Different levels of filtering stringency can drive large differences. A large percentage can accompany very little total variation.
+
+Select a step to see the following panels. The initial background has the most eligible samples for the selected measure. Change **Background** to inspect another matched configuration.
+
+* **Compare methods and settings** groups all tested choices by method. Shaded rows average settings equally. Assigned, lost and unassigned are totals across samples. Features per sample is the arithmetic mean across samples. Totals include empty samples. Missing accounting stays blank in the exported tables. The within-method variance column uses the selected measure and matched sample weights.
+* **Which samples changed?** automatically compares two method means, or two settings when only one method is available. Choose any two means or settings to see paired values and the signed difference B minus A. Switch between assigned counts, detected features, lost and unassigned counts. The horizontal axis adjusts to the displayed range. Sorting is by absolute difference. Repeated visits are separate rows, not independent replicates.
+* **All settings by sample** compares every choice. The method gap is the maximum minus minimum of the per-sample method means. The last two columns are unweighted components for the selected variance measure. A missing proportion is distinct from an observed zero count.
+* The feature panel separates across- and within-method contributions to count or composition variance. Background rows show how the result changes with the rest of the pipeline. Review failed runs and excluded samples before interpreting rankings.
+
+Save the paired differences, method results or sample comparison directly from the offline report. The complete `method_results.tsv` contains one row per setting and one mean per method, background and stage. The complete `sample_sensitivity.tsv` contains each eligible sample's variance components and weight. Sum the weighted components within a background, then average across eligible backgrounds to reproduce the step totals. The JSON report previews up to 200 rows per summary table. Controls and incomplete choice panels are excluded from method averages. These breakdowns describe preprocessing sensitivity. They do not estimate biological variance or establish accuracy.
+
 ## Run on amplicon reads
 
 ~~~sh

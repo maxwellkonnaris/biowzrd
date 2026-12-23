@@ -215,3 +215,73 @@ def test_identical_fraction_and_confounded_import(tmp_path):
     )
     with pytest.raises(ValueError, match="Only the selected step"):
         sensitivity.imported(tmp_path)
+
+
+def test_method_report_matches_samples_settings_and_blocks(tmp_path):
+    d = tmp_path / "tables"
+    d.mkdir()
+    put(
+        d / "design.tsv",
+        "run,dataset,background,step,tool,setting,role\n"
+        "a,D,1,filter,quality,20,choice\nb,D,1,filter,quality,25,choice\n"
+        "c,D,1,filter,errors,1,choice\nd,D,1,filter,errors,1,repeat1\n",
+    )
+    put(d / "blocks.tsv", "dataset,sample,block\nD,S1,one\nD,S2,one\nD,S3,two\n")
+    put(
+        d / "counts.tsv",
+        "run,sample,feature,count\n"
+        + "".join(
+            f"{run},S{i},x,{value}\n"
+            for run, counts in {
+                "a": [235, 239, 243],
+                "b": [199, 217, 222],
+                "c": [8, 14, 0],
+                "d": [90, 90, 90],
+            }.items()
+            for i, value in enumerate(counts, 1)
+        ),
+    )
+    out = tmp_path / "out"
+    sensitivity.sensitivity(out, d)
+    methods = read(out / "method_results.tsv")
+    assert len(methods) == 5 and not any(r["run"] == "d" for r in methods)
+    means = {r["tool"]: r for r in methods if r["level"] == "method"}
+    assert float(means["quality"]["assigned"]) == (717 + 638) / 2
+    assert float(means["errors"]["empty_samples"]) == 1
+    assert means["quality"]["lost"] == means["quality"]["unassigned"] == ""
+    per_sample = read(out / "sample_sensitivity.tsv")
+    assert len([r for r in per_sample if r["measure"] == "composition"]) == 2
+    for row in read(out / "step_impact.tsv"):
+        rows = [s for s in per_sample if s["measure"] == row["measure"]]
+        for key in ("within", "across", "total"):
+            assert sum(
+                float(s["weight"]) * float(s[key]) for s in rows
+            ) == pytest.approx(float(row[key]))
+    report = json.loads((out / "report.json").read_text())
+    assert {"method_results", "sample_sensitivity"} <= {
+        s["name"] for s in report["sections"]
+    }
+    html = (out / "report.html").read_text(encoding="utf8")
+    plot = json.JSONDecoder().raw_decode(html.split("const report=", 1)[1])[0]["plot"]
+    assert len(plot["observations"]) == 9
+    assert {s[0]: s[4] for s in plot["observations"] if s[2] == "S1"} == {
+        "a": 235,
+        "b": 199,
+        "c": 8,
+    }
+    assert 'id="pairPlot"' in html and 'id="matrix"' in html
+
+
+def test_missing_panels_do_not_suggest_method_effects(tmp_path):
+    d = tmp_path / "inputs"
+    d.mkdir()
+    put(
+        d / "design.tsv",
+        "run,dataset,background,step,tool,setting\na,D,1,x,A,1\nb,D,1,x,B,2\n",
+    )
+    put(d / "counts.tsv", "run,sample,feature,count\na,s1,x,3\nb,s2,x,5\n")
+    out = tmp_path / "result"
+    sensitivity.sensitivity(out, d)
+    assert not (out / "method_results.tsv").exists()
+    assert not (out / "sample_sensitivity.tsv").exists()
+    assert "Sample IDs differ" in (out / "omitted.tsv").read_text()

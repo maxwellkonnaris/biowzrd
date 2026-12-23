@@ -57,7 +57,7 @@ biowzrd enrich selected.txt tested.txt pathways.gmt -o enrichment
 The standalone app bundles a Python interpreter, NumPy, Biopython and tokenizers. All 51 catalog entries are visible. **Check installation** reports what else is present. The optional Python **full** extra installs the Python analysis, tree, tokenizer, MCP and embedding libraries together. In a clean environment with sufficient disk space, use the following command with the wheel from the universal archive.
 
 ~~~sh
-python -m pip install "biowzrd-0.10.0rc1-py3-none-any.whl[full]"
+python -m pip install "biowzrd-0.10.0rc2-py3-none-any.whl[full]"
 biowzrd doctor
 ~~~
 

@@ -2,7 +2,7 @@
 
 Explore public sequencing studies, check reads, import count matrices, compare groups and inspect results in one local application. The browser, command line and JSON runner share the same 55-tool catalog.
 
-**0.10.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.10.0rc2** · Python 3.10+ · GPL-3.0-only
 
 ## Which processing step changed my counts?
 
@@ -13,7 +13,7 @@ biowzrd sensitivity --demo -o step-review
 biowzrd verify step-review
 ~~~
 
-Open **step-review/report.html**. Use a small amplicon FASTQ folder or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
+Open **step-review/report.html**. Biowzrd automatically compares method averages, individual settings and matched samples. Select a step to inspect paired changes, a sample heatmap and downloadable tables. Use a small amplicon FASTQ folder or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
 
 ## Benchmark preprocessing
 
@@ -99,7 +99,7 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 From the extracted folder, in an active Python environment, run
 
 ~~~sh
-python -m pip install biowzrd-0.10.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.10.0rc2-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~

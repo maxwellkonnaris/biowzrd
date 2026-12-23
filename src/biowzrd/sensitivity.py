@@ -19,7 +19,9 @@ ROLES = ("choice", "repeat1", "repeat2", "half1", "half2")
 def catalog(assay):
     if assay not in ASSAYS:
         raise ValueError("Unknown assay")
-    return json.loads(files("biowzrd").joinpath(f"assay_{assay}.json").read_text("utf8"))
+    return json.loads(
+        files("biowzrd").joinpath(f"assay_{assay}.json").read_text("utf8")
+    )
 
 
 def number(v):
@@ -38,7 +40,9 @@ def records(folder, file, columns):
 
 
 def imported(folder):
-    design = list(records(folder, "design.tsv", "run dataset background step tool setting"))
+    design = list(
+        records(folder, "design.tsv", "run dataset background step tool setting")
+    )
     runs = {r["run"]: r for r in design}
     if not design or len(runs) != len(design):
         raise ValueError("Supply a nonempty design.tsv with unique run IDs")
@@ -65,11 +69,20 @@ def imported(folder):
             r["setting"] if role == "choice" else "",
         )
         if key in keys:
-            raise ValueError("Duplicate method setting or control role within a background")
+            raise ValueError(
+                "Duplicate method setting or control role within a background"
+            )
         keys.add(key)
     units = {r.get("units", "counts") for r in design}
-    if len(units) != 1 or not units <= {"counts", "estimated_counts", "fragments", "UMIs"}:
-        raise ValueError("Use one consistent count unit. Separate estimates, counts and proportions.")
+    if len(units) != 1 or not units <= {
+        "counts",
+        "estimated_counts",
+        "fragments",
+        "UMIs",
+    }:
+        raise ValueError(
+            "Use one consistent count unit. Separate estimates, counts and proportions."
+        )
     mappings = {}
     for r in records(folder, "feature_map.tsv", "run feature shared"):
         key = r["run"], r["feature"]
@@ -87,7 +100,10 @@ def imported(folder):
         seen.add(coord)
         key = run, f
         target = mappings.setdefault(
-            key, f if f in spread.RESERVED or not (folder / "feature_map.tsv").exists() else "Unassigned"
+            key,
+            f
+            if f in spread.RESERVED or not (folder / "feature_map.tsv").exists()
+            else "Unassigned",
         )
         x = matrices.setdefault(run, {}).setdefault(stage, {}).setdefault(s, Counter())
         x[target] += number(r["count"])
@@ -97,14 +113,27 @@ def imported(folder):
             raise ValueError("Unknown run in step_reads.tsv")
         a, b = number(r["reads_in"]), number(r["reads_out"])
         if b > a:
-            raise ValueError("Reads out exceed reads in. Use consistent fragment units.")
+            raise ValueError(
+                "Reads out exceed reads in. Use consistent fragment units."
+            )
         tracking.append(
-            dict(run=r["run"], sample=r["sample"], step=r["step"], reads_in=a, reads_out=b, lost=a - b)
+            dict(
+                run=r["run"],
+                sample=r["sample"],
+                step=r["step"],
+                reads_in=a,
+                reads_out=b,
+                lost=a - b,
+            )
         )
     statuses = {}
     for r in records(folder, "run_status.tsv", "run status"):
         run = r["run"]
-        if run not in runs or run in statuses or r["status"] not in ("finished", "empty", "failed"):
+        if (
+            run not in runs
+            or run in statuses
+            or r["status"] not in ("finished", "empty", "failed")
+        ):
             raise ValueError("Invalid run status")
         if r["status"] == "failed":
             matrices.pop(run, None)
@@ -137,15 +166,23 @@ def pilot(folder, options):
             if seq in reference or not re.fullmatch("[ACGT]+", seq):
                 raise ValueError("Expected unique ACGT sequences in reference.tsv")
             reference[seq] = r["shared"]
-        datasets = [("Reads", amplicons.collect(folder), {}, next(iter(databases.values()), {}))]
+        datasets = [
+            ("Reads", amplicons.collect(folder), {}, next(iter(databases.values()), {}))
+        ]
     for dataset, raw, expected, reference in datasets:
         if options["demo"]:
-            databases = {"complete": reference, "partial": dict(list(reference.items())[:-1])}
+            databases = {
+                "complete": reference,
+                "partial": dict(list(reference.items())[:-1]),
+            }
             if "primers" in (options["steps"] or []):
                 primers = (b"ACGT", b"TGCA")
                 raw = {
                     s: [
-                        tuple((primer + seq, b"IIII" + q) for primer, (seq, q) in zip(primers, pair))
+                        tuple(
+                            (primer + seq, b"IIII" + q)
+                            for primer, (seq, q) in zip(primers, pair)
+                        )
                         for pair in pairs
                     ]
                     for s, pairs in raw.items()
@@ -224,12 +261,17 @@ def output_rows(design, matrices, errors, truth):
                 if ref and total and sum(ref.values()):
                     tv = (
                         sum(
-                            abs(valid.get(k, 0) / total - ref.get(k, 0) / sum(ref.values()))
+                            abs(
+                                valid.get(k, 0) / total
+                                - ref.get(k, 0) / sum(ref.values())
+                            )
                             for k in valid.keys() | ref.keys()
                         )
                         / 2
                     )
-                    accuracy.append(dict(run=run, stage=stage, sample=s, truth_distance=tv))
+                    accuracy.append(
+                        dict(run=run, stage=stage, sample=s, truth_distance=tv)
+                    )
         failure = errors.get(run) or ("Missing final counts" if not final else "")
         status.append(
             dict(
@@ -242,6 +284,83 @@ def output_rows(design, matrices, errors, truth):
     return status, samples, accuracy
 
 
+def method_results(design, metrics, contexts, blocks):
+    """Report absolute outcomes only for matched, complete choice panels."""
+    panel = {
+        (r["dataset"], r["step"], r["background"], r["stage"])
+        for r in contexts
+        if r["measure"] == "depth"
+    }
+    by_run = defaultdict(list)
+    for row in metrics:
+        by_run[row["run"], row["stage"]].append(row)
+    results, cells = [], []
+    methods = defaultdict(list)
+    fields = ("assigned", "features_per_sample", "lost", "unassigned", "empty_samples")
+
+    def total(rows, field):
+        if any(r[field] == "" for r in rows):
+            return ""
+        return math.fsum(r[field] for r in rows)
+
+    for run in design:
+        if run["role"] != "choice":
+            continue
+        dataset, step, bg, tool = (
+            run[k] for k in ("dataset", "step", "background", "tool")
+        )
+        for stage in ("immediate", "final"):
+            if (dataset, step, bg, stage) not in panel:
+                continue
+            rows = by_run[run["run"], stage]
+            key = dict(
+                dataset=dataset, step=step, background=bg, stage=stage, tool=tool
+            )
+            result = dict(
+                **key,
+                level="setting",
+                setting=run["setting"],
+                run=run["run"],
+                settings=1,
+                samples=len(rows),
+                assigned=total(rows, "depth"),
+                features_per_sample=total(rows, "present") / len(rows),
+                lost=total(rows, "lost"),
+                unassigned=total(rows, "unassigned"),
+                empty_samples=sum(r["depth"] == 0 for r in rows),
+            )
+            results.append(result)
+            methods[dataset, step, bg, stage, tool].append(result)
+            for r in rows:
+                sample = r["sample"]
+                cells.append(
+                    [
+                        run["run"],
+                        stage,
+                        sample,
+                        blocks.get((dataset, sample), ""),
+                        r["depth"],
+                        r["present"],
+                        r["lost"],
+                        r["unassigned"],
+                    ]
+                )
+    for rows in methods.values():
+        values = {k: total(rows, k) for k in fields}
+        means = {k: v / len(rows) if v != "" else "" for k, v in values.items()}
+        results.append(
+            {
+                **rows[0],
+                "level": "method",
+                "setting": "",
+                "run": "",
+                "settings": len(rows),
+                **means,
+            }
+        )
+    return results, cells
+
+
 def long_rows(matrices):
     for run, data in matrices.items():
         for stage, cols in data.items():
@@ -250,7 +369,9 @@ def long_rows(matrices):
                     if v or f in spread.RESERVED:
                         yield dict(run=run, stage=stage, sample=s, feature=f, count=v)
                 if not any(x.values()) and not spread.RESERVED.intersection(x):
-                    yield dict(run=run, stage=stage, sample=s, feature="Unassigned", count=0)
+                    yield dict(
+                        run=run, stage=stage, sample=s, feature="Unassigned", count=0
+                    )
 
 
 def runtime(options):
@@ -261,7 +382,11 @@ def runtime(options):
             raise ValueError("VSEARCH requested but not installed")
         env["vsearch_sha256"] = reads.fingerprint(binary)
         version = subprocess.run([binary, "--version"], capture_output=True, text=True)
-        env["vsearch"] = (version.stderr or version.stdout or "unknown").splitlines()[0].split(",")[0]
+        env["vsearch"] = (
+            (version.stderr or version.stdout or "unknown")
+            .splitlines()[0]
+            .split(",")[0]
+        )
     if options["dada2"]:
         proc = subprocess.run(
             [
@@ -276,7 +401,9 @@ def runtime(options):
         if proc.returncode:
             raise ValueError("DADA2 requested but unavailable")
         env["dada2"] = proc.stdout
-        env["dada2_driver"] = hashlib.sha256(tools.asset("run_dada2.R").read_bytes()).hexdigest()
+        env["dada2_driver"] = hashlib.sha256(
+            tools.asset("run_dada2.R").read_bytes()
+        ).hexdigest()
     return env
 
 
@@ -316,11 +443,15 @@ def sensitivity(
         or not 1 <= seed <= 2147483647
         or threads < 1
     ):
-        raise ValueError("Choose a demo or one input directory, 1–100 backgrounds and 1–10000 resamples")
+        raise ValueError(
+            "Choose a demo or one input directory, 1–100 backgrounds and 1–10000 resamples"
+        )
     if container_digest and not re.fullmatch(r"sha256:[0-9a-f]{64}", container_digest):
         raise ValueError("Use a full sha256 container digest")
     folder = Path(inputs).resolve(strict=True) if inputs else None
-    if folder and (not folder.is_dir() or Path(output).resolve().is_relative_to(folder)):
+    if folder and (
+        not folder.is_dir() or Path(output).resolve().is_relative_to(folder)
+    ):
         raise ValueError("Use a dedicated input directory and save results outside it")
     source = {"inputs": folder} if folder else {}
     hashes = pipelines.inventory(source)
@@ -367,12 +498,18 @@ def sensitivity(
             keys = {(r["run"], r["sample"], r["cell"]) for r in cells}
             if len(keys) != len(cells) or any(k[0] not in ids for k in keys):
                 raise ValueError("Duplicate cell ID or unknown cell run")
+        methods, observations = method_results(
+            design, samples, result["backgrounds"], blocks
+        )
         sections = dict(
+            method_results=methods,
             design=design,
             run_status=status,
             step_reads=tracking,
             cell_retention=cells,
-            feature_map=[dict(run=i, feature=f, shared=v) for (i, f), v in mappings.items()],
+            feature_map=[
+                dict(run=i, feature=f, shared=v) for (i, f), v in mappings.items()
+            ],
             sample_metrics=samples,
             truth_comparison=accuracy,
             **result,
@@ -380,7 +517,9 @@ def sensitivity(
         if samples:
             sections["counts"] = long_rows(matrices)
         sections["effects"] = result["step_impact"]
-        sections["blocks"] = [dict(dataset=d, sample=s, block=b) for (d, s), b in blocks.items()]
+        sections["blocks"] = [
+            dict(dataset=d, sample=s, block=b) for (d, s), b in blocks.items()
+        ]
         for name, rows in sections.items():
             if rows:
                 tables.write_rows(root / (name + ".tsv"), rows)
@@ -410,19 +549,48 @@ def sensitivity(
             impact=result["step_impact"],
             backgrounds=result["backgrounds"],
             catalog=catalog(assay),
-            runs=[dict(**r, outcome=s["status"], message=s["reason"]) for r, s in zip(design, status)],
+            methods=methods,
+            observations=observations,
+            tools=result["tool_sensitivity"],
+            sensitivity=[
+                [
+                    r[k]
+                    for k in (
+                        "dataset",
+                        "step",
+                        "background",
+                        "stage",
+                        "measure",
+                        "sample",
+                        "across",
+                        "within",
+                    )
+                ]
+                for r in result["sample_sensitivity"]
+            ],
+            units=design[0].get("units", "counts") if precomputed else "fragments",
+            runs=[
+                dict(**r, outcome=s["status"], message=s["reason"])
+                for r, s in zip(design, status)
+            ],
             top=top_features(result["feature_sensitivity"]),
         )
         notes = [
-            "The bars show population variance across the chosen processing choices. Tools are weighted equally, then settings within each tool.",
+            "The bars describe variation over the tested choices. Each method has equal weight and its settings divide that weight equally. Differences also depend on the range and stringency of those settings.",
+            "A background holds other processing choices fixed. Method means average the settings in that background. The outcome tables show observed sample totals and averages before block weighting.",
             "Each sample contributes equally unless a block table groups repeated measures. Intervals resample independent units and hold backgrounds fixed.",
             "Empty samples contribute to depth and richness. Their proportions are undefined. Failed sweeps are listed separately. An unavailable floor is not zero.",
             "The pilot compares observed sequence identities unless a mapping is provided. Different trimmed lengths can create different features. Sensitivity alone cannot identify the most accurate choice.",
         ]
         previews = [
-            dict(name=k, rows=result[k][:200], total=len(result[k]), columns=len(result[k][0]))
-            for k in ("step_impact", "omitted")
-            if result[k]
+            dict(
+                name=k,
+                rows=sections[k][:200],
+                total=len(sections[k]),
+                columns=len(sections[k][0]),
+            )
+            for k in ("step_impact", "method_results", "sample_sensitivity", "omitted")
+            if sections[k]
         ]
         return reports.save(
             root,
@@ -439,11 +607,21 @@ def sensitivity(
 
 def top_features(rows):
     top = defaultdict(Counter)
+    across = defaultdict(Counter)
     for r in rows:
         key = r["dataset"], r["step"], r["stage"], r["measure"]
         top[key][r["feature"]] += r["total"]
+        across[key][r["feature"]] += r["across"]
     return [
-        dict(dataset=d, step=s, stage=stage, measure=m, feature=f, score=v)
+        dict(
+            dataset=d,
+            step=s,
+            stage=stage,
+            measure=m,
+            feature=f,
+            score=v,
+            across=across[d, s, stage, m][f],
+        )
         for (d, s, stage, m), values in top.items()
         for f, v in values.most_common(10)
     ]
