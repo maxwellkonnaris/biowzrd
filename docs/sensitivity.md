@@ -77,7 +77,13 @@ biowzrd sensitivity --inputs completed --case treated --control baseline --da-dr
 
 The optional analysis uses the existing ALDEx3 bridge, log2 case-minus-control effects, the specified scale uncertainty, HC3 tests and BH adjustment within each run. It uses final observed integer counts and excludes controls and accounting rows. Identical inputs reuse a fit. The report and `conclusions.tsv` show tests available out of planned choices, positive and negative directions and adjusted p below 0.05. Inspect `pipeline_effects.tsv` and `conclusion_runs.tsv` for details. Missing features, failed fits and empty samples cannot count as confirmation. The default scale uncertainty is 0.5. Set `--gamma 0` explicitly to omit scale uncertainty. “Direction reverses” requires a positive and a negative effect, each with BH-adjusted p below 0.05 in at least one pipeline. This is a sensitivity flag, not a formal test of the difference between pipelines. Pipeline runs reuse samples and are not independent replication. Interpret a taxon only when identifiers have been mapped to a comparable taxonomic level.
 
-The final decision guide lists affected samples and features. It flags loss or missing evidence before suggesting a choice be fixed. It uses a descriptive comparison against the noise reference, without a significance or equivalence claim. Half or more of all runs or choice runs with empty or failed results triggers a prominent warning.
+The decision guide reports how many backgrounds exceeded their own noise reference. A background fixes the other settings and changes just the step under review. For example, “6 of 10” means that spread was strictly greater than the reference in six backgrounds. It does not mean a 60% probability of a biological effect. These backgrounds reuse the same samples. The report also lists the samples and features that moved most.
+
+Each background gets one comparison. Its reference is the larger of its split estimate and rerun estimate when both exist. A split estimate is required. Ties do not count as above. The denominator excludes incomplete comparisons, missing split controls and backgrounds with excluded samples. Richness has no full-depth verdict. Check `planned_backgrounds`, `assessed_backgrounds`, `above_backgrounds` and `low_depth_backgrounds` in `decisions.tsv`. The mean chart marker is descriptive and does not determine the count.
+
+A sample with fewer than 50 assigned counts in either half flags its background for review. This is a screening threshold, not a validated minimum. Low-depth comparisons still count if otherwise assessable. Inspect `min_half_depth`, `low_half_depth` and `above_reference` in `backgrounds.tsv`. For example, a single shallow split can dominate an average even when most backgrounds exceed their own reference.
+
+Half or more of all runs or choice runs with empty or failed results triggers a prominent warning.
 
 ## Import nf-core/ampliseq 3.2.0 results
 
@@ -162,6 +168,10 @@ Rerun variance is half the squared difference between two full reruns. Split-sam
 ### When only a subset was analyzed
 
 Each FASTQ verdict describes the analyzed fragments per sample. The report also gives the available depth. For analyzed depth n and available depth N, Biowzrd projects the split variance for proportions by multiplying by n/N and for counts and depth by N/n, before averaging within blocks and backgrounds. The field `projected_split_noise` excludes rerun noise. It stays blank for richness and missing controls. The approximation assumes stable composition, independent sampling and linear yield. Filtering, pooling and minimum counts can violate those assumptions. The projected noise does not predict the full-data spread or change the observed verdict. Repeat with a larger `--reads-per-sample` cap and the same seed to check. Settings are drawn independently of the split and sampling depth.
+
+### Imported DNA sequences
+
+With no `feature_map.tsv`, unequal-length DNA features are matched within each dataset using the same forward window as the FASTQ analysis. This assumes all sequences begin at a comparable coordinate on the same strand, except for recorded native fixed-front trims. Supply a map if origins, orientations or loci differ. Check the coordinates in `shared_regions.tsv` and original identifiers in `feature_map.tsv`. A dataset without a usable 50-base window receives depth results only. A user-supplied map takes precedence. Imported labels such as OTU identifiers need a map if the same label means different things across runs.
 
 ## Audit and replay
 

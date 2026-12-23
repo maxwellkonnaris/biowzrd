@@ -318,13 +318,18 @@ def project(counters, reference, strict=False):
 
 
 def align_features(design, matrices, mappings):
-    """Project all native runs and controls onto one forward-coordinate window."""
+    """Project a dataset and its controls onto one forward-coordinate window."""
+    runs = {r["run"] for r in design}
     offsets = {}
     start, stop = 0, None
     for row in design:
         run = row["run"]
-        trim = json.loads(row["configuration"]).get("trimming")
-        front = trim[1] if isinstance(trim, list) and trim[0] == "fixed front" else 0
+        trim = json.loads(row.get("configuration", "{}")).get("trimming")
+        front = 0
+        if isinstance(trim, list) and trim[:1] == ["fixed front"]:
+            if len(trim) != 2 or type(trim[1]) is not int or trim[1] < 0:
+                raise ValueError("Expected a nonnegative fixed front offset")
+            front = trim[1]
         for stage, cols in matrices.get(run, {}).items():
             offset = 0 if stage == "immediate" and row["step"] == "primers" else front
             offsets[run, stage] = offset
@@ -333,7 +338,7 @@ def align_features(design, matrices, mappings):
                 ends = Counter()
                 for seq, n in counts.items():
                     if seq not in ("Unassigned", "Lost") and n:
-                        end = len(seq.partition("NNNNNNNNNN")[0])
+                        end = len(seq.upper().partition("NNNNNNNNNN")[0])
                         ends[offset + end] += n
                 # Avoid letting one short outlier set the resolution of every run.
                 total, covered = sum(ends.values()), 0
@@ -350,7 +355,7 @@ def align_features(design, matrices, mappings):
 
     @lru_cache(maxsize=8192)
     def identify(seq, offset):
-        region = seq.partition("NNNNNNNNNN")[0][start - offset : stop - offset]
+        region = seq.upper().partition("NNNNNNNNNN")[0][start - offset : stop - offset]
         if len(region) != stop - start or set(region).difference("ACGT"):
             return "Unassigned"
         label = "SR-" + hashlib.sha256(region.encode()).hexdigest()[:12]
@@ -370,7 +375,8 @@ def align_features(design, matrices, mappings):
                 projected[label] += n
             matrices[run][stage][sample] = projected
     for key, sequence in mappings.items():
-        mappings[key] = assigned.get((key[0], sequence), "Unassigned")
+        if key[0] in runs and sequence not in ("Lost", "Unassigned"):
+            mappings[key] = assigned.get((key[0], sequence), "Unassigned")
     return dict(start=start + 1, end=stop, features=labels)
 
 

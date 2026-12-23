@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from statistics import fmean
 
 RESERVED = {"Lost", "Unassigned"}
+LOW_HALF_DEPTH = 50
 METRICS = ("depth", "richness", "composition", "counts")
 
 
@@ -60,11 +61,22 @@ def interval(values, rng, draws):
     return a[int(0.025 * draws)], a[math.ceil(0.975 * draws) - 1]
 
 
-def summarize(design, matrices, blocks, seed, draws, depths=None, comparable=True):
+def summarize(
+    design,
+    matrices,
+    blocks,
+    seed,
+    draws,
+    depths=None,
+    comparable=True,
+    *,
+    depth_only=(),
+):
     rng = random.Random(seed)
     cells = defaultdict(list)
     for r in design:
         cells[r["dataset"], r["step"], r["background"]].append(r)
+    planned = Counter((d, step) for d, step, bg in cells)
     contexts, tool_rows, feature_rows, omitted = [], [], [], []
     sample_rows = []
     scores = defaultdict(list)
@@ -95,10 +107,19 @@ def summarize(design, matrices, blocks, seed, draws, depths=None, comparable=Tru
                     )
                 )
                 continue
+            halves = [data.get(controls.get(role), {}) for role in ("half1", "half2")]
+            minimum = ""
+            if all(set(half) == names for half in halves):
+                minimum = min(
+                    vector(row, "depth")["depth"]
+                    for half in halves
+                    for row in half.values()
+                )
             groups = defaultdict(list)
             for sample in sorted(names):
                 groups[blocks.get((dataset, sample), sample)].append(sample)
-            if not comparable:
+            matched = comparable and dataset not in depth_only
+            if not matched:
                 omitted.append(
                     dict(
                         **key,
@@ -106,7 +127,7 @@ def summarize(design, matrices, blocks, seed, draws, depths=None, comparable=Tru
                         reason="No shared forward region of at least 50 bases. Only depth is comparable.",
                     )
                 )
-            for metric in METRICS if comparable else ("depth",):
+            for metric in METRICS if matched else ("depth",):
                 info = dict(**key, stage=stage, measure=metric)
                 samples = {}
                 for name in sorted(names):
@@ -193,8 +214,22 @@ def summarize(design, matrices, blocks, seed, draws, depths=None, comparable=Tru
                         * depths[s] ** (-1 if metric == "composition" else 1)
                         for s in samples
                     )
+                reference = (
+                    max(floors[1], floors[0] or 0)
+                    if floors[1] != "" and metric != "richness"
+                    else ""
+                )
+                eligible = (
+                    reference != "" and minimum != "" and len(names) == len(samples)
+                )
                 row = dict(
                     **info,
+                    noise_floor=reference,
+                    min_half_depth=minimum,
+                    low_half_depth=minimum != "" and minimum < LOW_HALF_DEPTH,
+                    above_reference=int(across + within > reference)
+                    if eligible
+                    else "",
                     projected_split_noise=projected,
                     across=across,
                     within=within,
@@ -252,6 +287,7 @@ def summarize(design, matrices, blocks, seed, draws, depths=None, comparable=Tru
             k: avg(k) if all(r[k] != "" for r in rows) else ""
             for k in ("repeat_floor", "half_floor", "projected_split_noise")
         }
+        eligible = [r for r in rows if r["above_reference"] != ""]
         impacts.append(
             dict(
                 dataset=dataset,
@@ -271,6 +307,10 @@ def summarize(design, matrices, blocks, seed, draws, depths=None, comparable=Tru
                 background_min=min(totals),
                 background_max=max(totals),
                 backgrounds=len(rows),
+                planned_backgrounds=planned[dataset, step],
+                assessed_backgrounds=len(eligible),
+                above_backgrounds=sum(r["above_reference"] for r in eligible),
+                low_depth_backgrounds=sum(r["low_half_depth"] for r in rows),
                 units=len(values) if balanced else "",
                 across_estimable=all(r["tools"] > 1 for r in rows),
                 excluded_samples=sum(r["excluded"] for r in rows),

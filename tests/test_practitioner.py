@@ -375,3 +375,126 @@ def test_fastq_report_in_chrome(tmp_path):
     assert 'id="chart"><button' in dom
     assert "60 of 60 fragments analyzed" in dom
     assert "Evaluated at 60 of 60" in dom
+    assert 'id="region">Shared forward bases 1–94' in dom
+    assert "above own reference" in dom
+
+
+def test_verdict_counts_backgrounds_instead_of_averaging_noise():
+    design, matrices = [], {}
+    for bg in range(1, 6):
+        # Three clear comparisons, a highly variable shallow split and a missing control.
+        pairs = [
+            ("choice", 60, 40),
+            ("choice", 40, 60),
+            ("half1", 12, 0) if bg == 4 else ("half1", 50, 50),
+        ]
+        if bg != 5:
+            pairs.append(("half2", 0, 14) if bg == 4 else ("half2", 50, 50))
+        for role, x, y in pairs:
+            run = str(len(design))
+            design.append(
+                dict(
+                    dataset="Study",
+                    step="filter",
+                    tool=run,
+                    background=bg,
+                    run=run,
+                    role=role,
+                )
+            )
+            matrices[run] = {"final": {"S": Counter(x=x, y=y)}}
+    data = spread.summarize(design, matrices, {}, 42, 20)
+    rows_ = [r for r in data["backgrounds"] if r["measure"] == "composition"]
+    assert sum(r["total"] for r in rows_[:4]) < sum(r["noise_floor"] for r in rows_[:4])
+    assert [r["above_reference"] for r in rows_] == [1, 1, 1, 0, ""]
+    assert rows_[3]["low_half_depth"] and rows_[3]["min_half_depth"] == 12
+    assert rows_[4]["min_half_depth"] == ""
+    status = [dict(status="finished") for r in design]
+    decisions = {r["measure"]: r for r in sensitivity.decisions(data, status, design)}
+    r = decisions["composition"]
+    assert r["assessment"] == "Above reference in 3 of 4 backgrounds"
+    assert r["planned_backgrounds"] == 5 and r["low_depth_backgrounds"] == 1
+    assert "most assessed" in r["action"]
+    assert decisions["richness"]["assessed_backgrounds"] == 0
+
+
+def test_local_reference_uses_reruns_and_does_not_count_ties():
+    design, matrices = [], {}
+    for i, (role, n) in enumerate(
+        [
+            ("choice", 12),
+            ("choice", 8),
+            ("half1", 5),
+            ("half2", 5),
+            ("repeat1", 20),
+            ("repeat2", 10),
+        ]
+    ):
+        design.append(
+            dict(dataset="d", step="x", tool=str(i), background=1, run=i, role=role)
+        )
+        matrices[i] = {"final": {"s": Counter(x=n)}}
+    results = spread.summarize(design, matrices, {}, 42, 10)
+    rows_ = {r["measure"]: r for r in results["backgrounds"]}
+    assert rows_["counts"]["noise_floor"] == 50
+    assert rows_["counts"]["above_reference"] == 0
+    assert rows_["composition"]["total"] == rows_["composition"]["noise_floor"] == 0
+    assert rows_["composition"]["above_reference"] == 0
+
+
+def test_imported_dna_windows_per_dataset_and_explicit_mapping(tmp_path):
+    folder = tmp_path / "counts"
+    folder.mkdir()
+    write(
+        folder / "design.tsv",
+        "run\tdataset\tbackground\tstep\ttool\tsetting\n"
+        + "".join(
+            f"{d}{i}\t{d}\t1\ttrimming\ttrim\t{i}\n"
+            for d in ("Long", "Short", "Labels")
+            for i in (1, 2)
+        ),
+    )
+    records = {
+        "Long1": "acgt" * 60,
+        "Long2": "ACGT" * 50 + "N" * 10 + "G" * 8,
+        "Short1": "A" * 40,
+        "Short2": "A" * 35,
+        "Labels1": "OTU_1",
+        "Labels2": "OTU_2",
+    }
+    write(
+        folder / "counts.tsv",
+        "run\tsample\tfeature\tcount\n"
+        + "".join(f"{run}\ts\t{seq}\t12\n" for run, seq in records.items()),
+    )
+    out = tmp_path / "matched"
+    sensitivity.sensitivity(out, folder)
+    impacts = rows(out / "step_impact.tsv")
+    composition = {
+        r["dataset"]: float(r["total"])
+        for r in impacts
+        if r["measure"] == "composition"
+    }
+    assert composition == {"Long": 0, "Labels": 0.5}
+    assert {r["measure"] for r in impacts if r["dataset"] == "Short"} == {"depth"}
+    assert rows(out / "shared_regions.tsv")[0]["sequence"] == "ACGT" * 50
+    assert {
+        r["shared"]
+        for r in rows(out / "feature_map.tsv")
+        if r["run"].startswith("Long")
+    } == {rows(out / "shared_regions.tsv")[0]["feature"]}
+    reports.verify(out)
+    pipelines.replay(out, tmp_path / "replay", folder)
+    write(
+        folder / "feature_map.tsv",
+        "run\tfeature\tshared\n"
+        + "".join(f"{run}\t{seq}\tID{run[-1]}\n" for run, seq in records.items()),
+    )
+    explicit = tmp_path / "explicit"
+    sensitivity.sensitivity(explicit, folder)
+    assert not (explicit / "shared_regions.tsv").exists()
+    assert all(
+        float(r["total"]) == 0.5
+        for r in rows(explicit / "step_impact.tsv")
+        if r["measure"] == "composition"
+    )

@@ -150,7 +150,8 @@
       background: #edf3f7;
       color: #415e73;
     }
-    #warning {
+    #warning { color: #415e73; }
+    #warning.problem {
       color: #954b19;
     }
     summary {
@@ -444,7 +445,7 @@
     <p id="intro"></p>
     <p id="warning"></p>
     <p class="callout" id="alert" hidden></p>
-    <details id="sampling" hidden><summary>How many reads were analyzed?</summary><div class="scroll" id="inventory"></div></details>
+    <details id="sampling" hidden><summary>How many reads were analyzed?</summary><p id="region" hidden></p><div class="scroll" id="inventory"></div></details>
     <section id="survival" hidden><h2>Does my conclusion survive?</h2>
     <p id="contrast"></p><div class="scroll" id="conclusions"></div>
 <label>Inspect a feature<select id="taxon"></select></label>
@@ -478,7 +479,7 @@
       </div>
       <div class="bar">
         <b><i class="swatch across"></i>Across methods</b><b><i class="swatch within"></i>Within methods</b
-        ><b><i class="swatch" style="background: #c15c1c"></i>Noise floor</b>
+        ><b><i class="swatch" style="background: #c15c1c"></i>Mean noise marker</b>
       </div>
       <p id="headline"></p>
       <div id="chart"></div>
@@ -486,7 +487,7 @@
       <small
         >Select a step for its settings and spread across backgrounds. Longer bars indicate higher
         sensitivity. Percentages split each step’s variation. * A single method in any background limits the
-        comparison. The orange marker is omitted when no noise comparison is available.</small
+        comparison. The orange marker summarizes noise across backgrounds. Verdicts compare each background separately.</small
       >
     </section>
     <section id="advice"><h2>What should I do?</h2><p id="reviewNote"></p><div id="decisions"></div></section>
@@ -606,6 +607,7 @@
       o.draws +
       " bootstrap resamples · " +
       o.assay;
+    $("warning").classList.toggle("problem",Boolean(s.failed+s.empty+s.omitted));
     $("warning").textContent =
       s.failed +
       " failed runs · " +
@@ -622,12 +624,11 @@
       const total=k=>p.sampling.reduce((n,r)=>n+r[k],0);
       $("intro").textContent+=" · "+exact(total("analyzed"))+" of "+exact(total("available"))+" fragments analyzed"+(s.mode==="Synthetic"?" per synthetic dataset":"");
     }
-    if(p.region.length){
-      $("intro").textContent+=" · Shared forward bases "+p.region.join("–")+" · SR identifiers map to sequences in shared_regions.tsv. Short or ambiguous reads are unassigned. Shared sequences can combine distinct variants. See sample_metrics.tsv for unassigned counts.";
-    }
     $("problems").open = !!(s.failed + s.empty + s.omitted);
     $("guide").textContent = "Study design guide · " + p.catalog.length + " candidate steps";
     for (const d of new Set(p.runs.map((r) => r.dataset))) $("dataset").add(new Option(d, d));
+    if(s.mode==="Synthetic" && Array.from($("dataset").options).some(o=>o.value==="Synthetic 2"))
+      $("dataset").value="Synthetic 2";
     table(
       "catalog",
       ["Step", "Candidates", "Settings", "Inspect", "Compatibility"],
@@ -1023,6 +1024,12 @@
         stage = $("stage").value,
         dataset = $("dataset").value,
         noise = $("noise").value;
+      const region=p.regions[dataset];
+      $("sampling").hidden=!p.sampling.length&&!region;
+      $("region").hidden=!region;
+      $("inventory").hidden=!p.sampling.length;
+      if(region) $("region").textContent="Shared forward bases "+region.join("–")+". SR identifiers map to sequences in shared_regions.tsv. Short or ambiguous windows are unassigned. A window can combine distinct variants. See sample_metrics.tsv for assigned counts.";
+      if(!p.sampling.length) $("sampling").querySelector("summary").textContent="How were sequences matched?";
       const match = (r) => r.measure === measure && r.stage === stage && r.dataset === dataset;
       const data = p.impact.filter(match).sort((a, b) => b.total - a.total);
       $("detail").hidden = !data.length;
@@ -1042,13 +1049,17 @@
         };feature.onchange();
         table("daRuns",["Run","Step","Method","Setting","Status","Reason"],fits.map(r=>[r.run,r.step,r.tool,r.setting,r.status,r.reason]));
       }
-      $("reviewNote").textContent="Final matrix · "+$("metric").selectedOptions[0].text+". These are descriptive checks against the split reference, not tests of equivalence. Shared features need not identify unique taxa.";
+      $("reviewNote").textContent="Final matrix · "+$("metric").selectedOptions[0].text+". "+(measure==="richness"?"Half-depth richness gives no full-depth reference.":"Each background holds the other settings fixed. We count how often spread exceeds that background’s own reference. These comparisons reuse samples. A low-depth flag means at least one sample half has fewer than "+p.low_half_depth+" assigned counts. Flagged backgrounds still count when assessable.");
       $("decisions").replaceChildren();
       const guidance=p.decisions.filter(r=>r.dataset===dataset&&r.measure===measure);
       for(const step of new Set(p.runs.filter(r=>r.dataset===dataset).map(r=>r.step))){
         const r=guidance.find(x=>x.step===step);
         const card=el("div","");card.style.cssText="border-top:1px solid #d6e0e8;padding:12px 0;overflow-wrap:anywhere";
         card.append(el("b",pretty(step)+" · "+(r?.assessment||"Not assessable")),el("p",r?.action||"No complete comparisons for this measure. Review failed runs and eligibility."));
+        if(r?.low_depth_backgrounds && measure!=="richness"){
+          const flagged=p.backgrounds.filter(x=>x.dataset===dataset&&x.step===step&&x.stage==="final"&&x.measure===measure&&x.low_half_depth);
+          card.append(el("div","Low depth · "+flagged.map(x=>"background "+x.background+" (minimum "+exact(x.min_half_depth)+")").join(", ")));
+        }
         if(r?.analyzed_per_sample){
           const depth=r.analyzed_per_sample+" of "+r.available_per_sample+" input fragments per sample";
           card.append(el("div","Evaluated at "+depth));
@@ -1084,7 +1095,7 @@
           ? "No varying step has multiple methods in every eligible background. Inspect individual backgrounds below."
           : "No measurable differences for these choices.";
       if(data.some(r=>r.noise_floor===""))$("headline").textContent+=" Sampling noise is unavailable for "+data.filter(r=>r.noise_floor==="").length+" of "+data.length+" steps. The ranking describes observed spread only.";
-      if (lead && lead.noise_floor!=="" && lead.total<=lead.noise_floor) $("headline").textContent+=" Its spread is within the sampling reference.";
+      if (lead?.assessed_backgrounds) $("headline").textContent+=" It exceeded its own reference in "+lead.above_backgrounds+" of "+lead.assessed_backgrounds+" assessed "+(lead.assessed_backgrounds===1?"background.":"backgrounds.");
       const max = biggest(data.map((r) => Math.max(r.total, +r[noise]))) || 1;
       if (!data.some((r) => r.step === selected)) selected = (lead || data[0]).step;
       for (const r of data) {
@@ -1099,8 +1110,12 @@
           track.append(mark);
         }
         const label = el("span", share(r));
-        const marker=el("small",r[noise]===""?"No noise estimate":(noise==="repeat_floor"?"Rerun only · ":"Reference · ")+num(r[noise]));
+        const marker=el("small",r[noise]===""?"No noise estimate":(noise==="repeat_floor"?"Rerun only · ":"Mean reference · ")+num(r[noise]));
         marker.style.display="block";label.append(marker);
+        if(r.assessed_backgrounds){
+          const count=el("small",r.above_backgrounds+" / "+r.assessed_backgrounds+" above own reference");
+          count.style.display="block";label.append(count);
+        }
         label.className = "share";
         b.append(el("b", pretty(r.step)), track, el("strong", num(r.total)), label);
         b.title = "Across " + num(r.across) + " · within " + num(r.within) + " · floor " + num(r[noise]);
@@ -1164,6 +1179,8 @@
           "Variance split",
           "Rerun",
           "Halves",
+          "Minimum per half",
+          "Above own reference",
         ],
         contexts.map((r) => [
           r.background,
@@ -1177,6 +1194,8 @@
           share(r),
           num(r.repeat_floor),
           num(r.half_floor),
+          exact(r.min_half_depth)+(r.low_half_depth?" · Low depth":""),
+          r.above_reference===""?"Unavailable":r.above_reference?"Yes":"No",
         ]),
       );
       const scale = biggest(contexts.map((r) => r.total));

@@ -88,6 +88,7 @@ def imported(folder):
 
         return ampliseq.load(folder, design)
     mappings = {}
+    mapped = (folder / "feature_map.tsv").is_file()
     for r in records(folder, "feature_map.tsv", "run feature shared"):
         key = r["run"], r["feature"]
         if key in mappings or r["run"] not in runs:
@@ -105,9 +106,7 @@ def imported(folder):
         key = run, f
         target = mappings.setdefault(
             key,
-            f
-            if f in spread.RESERVED or not (folder / "feature_map.tsv").exists()
-            else "Unassigned",
+            f if f in spread.RESERVED or not mapped else "Unassigned",
         )
         x = matrices.setdefault(run, {}).setdefault(stage, {}).setdefault(s, Counter())
         x[target] += number(r["count"])
@@ -149,6 +148,30 @@ def imported(folder):
         if not matrices.get(name, {}).get("final"):
             matrices.pop(name, None)
     return design, matrices, tracking, mappings, statuses
+
+
+def sequence_datasets(design, mappings):
+    """Detect heterogeneous DNA coordinates separately for each imported study."""
+    datasets = {r["run"]: r["dataset"] for r in design}
+    lengths = defaultdict(set)
+    others = set()
+    for run, feature in mappings:
+        if feature in spread.RESERVED:
+            continue
+        dataset = datasets[run]
+        if re.fullmatch(
+            "[ACGTN]+" if len(feature) < 50 else "[ACGTRYSWKMBDHVN]+", feature, re.I
+        ):
+            lengths[dataset].add(len(feature))
+        else:
+            others.add(dataset)
+    selected = {d for d, sizes in lengths.items() if len(sizes) > 1}
+    for d in selected & others:
+        if max(lengths[d]) >= 50:
+            raise ValueError(
+                f"{d} mixes variable-length DNA and other labels. Supply feature_map.tsv before ranking."
+            )
+    return selected - others
 
 
 def pilot(folder, options, inventory):
@@ -468,22 +491,41 @@ def decisions(result, status, design, inventory=()):
         if r["stage"] != "final":
             continue
         d, step, measure = r["dataset"], r["step"], r["measure"]
-        noise = r["noise_floor"]
-        if issues[d, step] or r["excluded_samples"]:
-            label = "Review losses"
-            action = "Inspect empty or excluded samples and failed runs before choosing a setting."
-        elif measure == "richness":
+        above, assessed = r["above_backgrounds"], r["assessed_backgrounds"]
+        missing = r["planned_backgrounds"] - assessed
+        if measure == "richness":
             label = "Depth-dependent"
-            action = "Check feature detection at comparable depth. Half-depth richness does not estimate full-depth noise."
-        elif noise == "":
+            action = "Compare detection at similar depth. Half-depth richness does not estimate full-depth noise."
+        elif not assessed:
             label = "No noise estimate"
             action = "Collect complete split controls before judging practical impact."
-        elif r["total"] > noise:
-            label = "Above reference"
-            action = "Fix and report the method and setting. Check the most affected samples and features."
         else:
-            label = "Within reference"
-            action = "Use a consistent prespecified choice. No larger change than this reference was observed."
+            noun = "background" if assessed == 1 else "backgrounds"
+            label = f"Above reference in {above} of {assessed} {noun}"
+            if assessed == 1:
+                action = (
+                    (
+                        "Spread exceeded the reference."
+                        if above
+                        else "Spread did not exceed the reference."
+                    )
+                    + " Only one background was assessed. Check other settings before generalizing."
+                )
+            elif above * 2 > assessed:
+                action = "Spread exceeded local noise in most assessed backgrounds. Fix and report this setting."
+            elif above:
+                action = "Results depend on the other settings. Inspect the backgrounds above reference before choosing."
+            else:
+                action = "No assessed background exceeded its own reference. This does not establish equivalence."
+            if missing:
+                action += f" Backgrounds without a valid comparison: {missing}."
+        if issues[d, step] or r["excluded_samples"]:
+            action += " Review failed runs and excluded or empty samples."
+        low = r["low_depth_backgrounds"]
+        if low and measure != "richness":
+            action += f" Check retention in {low} low-depth " + (
+                "background." if low == 1 else "backgrounds."
+            )
 
         def top(group):
             return " | ".join(
@@ -500,7 +542,11 @@ def decisions(result, status, design, inventory=()):
                 available_per_sample=available,
                 projected_split_noise=r["projected_split_noise"],
                 action=action,
-                noise=noise,
+                noise=r["noise_floor"],
+                above_backgrounds=above,
+                assessed_backgrounds=assessed,
+                planned_backgrounds=r["planned_backgrounds"],
+                low_depth_backgrounds=low,
                 samples=top(samples),
                 features=top(features),
             )
@@ -664,19 +710,31 @@ def sensitivity(
             design, matrices, tracking, mappings, errors, truth = pilot(
                 folder, opts, inventory
             )
-        region = {}
-        if (
-            not precomputed and not demo and not (folder / "reference.tsv").is_file()
-        ) or (
-            precomputed
-            and (folder / "ampliseq.tsv").is_file()
-            and not (folder / "counts.tsv").is_file()
-        ):
-            region = amplicons.align_features(design, matrices, mappings)
-            if not region and case:
-                raise ValueError(
-                    "ALDEx3 comparison requires a shared region or reference.tsv"
-                )
+        align = set()
+        if precomputed:
+            if not (folder / "counts.tsv").is_file():
+                align = {r["dataset"] for r in design}
+            elif not (folder / "feature_map.tsv").is_file():
+                align = sequence_datasets(design, mappings)
+                if any(dataset in align for dataset, sample in truth):
+                    raise ValueError(
+                        "Supply feature_map.tsv to put variable-length sequences and truth.tsv on the same coordinates"
+                    )
+        elif not demo and not (folder / "reference.tsv").is_file():
+            align = {"Reads"}
+        regions = {}
+        depth_only = set()
+        for d in sorted(align):
+            subset = [r for r in design if r["dataset"] == d]
+            region = amplicons.align_features(subset, matrices, mappings)
+            if region and region["features"]:
+                regions[d] = region
+            else:
+                depth_only.add(d)
+        if depth_only and case:
+            raise ValueError(
+                "ALDEx3 comparison requires a shared region or an explicit feature map"
+            )
         blocks = {}
         for r in records(folder, "blocks.tsv", "dataset sample block"):
             key = r["dataset"], r["sample"]
@@ -699,7 +757,7 @@ def sensitivity(
             seed,
             draws,
             depths,
-            region is not None and (not region or bool(region["features"])),
+            depth_only=depth_only,
         )
         if hashes != pipelines.inventory(source):
             raise ValueError("Input files changed while running")
@@ -720,8 +778,15 @@ def sensitivity(
             sampling=inventory,
             decisions=decisions(result, status, design, inventory),
             shared_regions=[
-                dict(feature=k, sequence=v, start=region["start"], end=region["end"])
-                for k, v in (region or {}).get("features", {}).items()
+                dict(
+                    dataset=d,
+                    feature=k,
+                    sequence=v,
+                    start=region["start"],
+                    end=region["end"],
+                )
+                for d, region in regions.items()
+                for k, v in region["features"].items()
             ],
             method_results=methods,
             design=design,
@@ -785,13 +850,13 @@ def sensitivity(
         )
         failed = summary["empty"] + summary["failed"]
         warnings = []
-        if region and not region["features"]:
+        for d in sorted(depth_only):
             warnings.append(
-                "No unambiguous shared features. Check sample_metrics.tsv for unassigned reads."
+                f"Warning: {d} has no usable shared region of at least 50 bases. Only assigned depth is ranked. Provide a feature map to compare features."
             )
-        if region is None:
+        if precomputed and regions and (folder / "counts.tsv").is_file():
             warnings.append(
-                "Warning: No reliable shared forward region of at least 50 bases. Only assigned depth is ranked. Individual matrices retain original features."
+                "Variable-length DNA was matched assuming a common forward start and orientation. Check shared_regions.tsv or provide feature_map.tsv."
             )
         if any(r["sampled_out"] for r in inventory):
             warnings.append(
@@ -818,7 +883,8 @@ def sensitivity(
         summary["warnings"] = warnings
         plot = dict(
             decisions=sections["decisions"],
-            region=[region["start"], region["end"]] if region else [],
+            low_half_depth=spread.LOW_HALF_DEPTH,
+            regions={d: [r["start"], r["end"]] for d, r in regions.items()},
             sampling=inventory,
             conclusions=sections.get("conclusions", []),
             effects=[
@@ -866,6 +932,7 @@ def sensitivity(
             top=top_features(result["feature_sensitivity"]),
         )
         notes = [
+            "Verdicts count backgrounds whose spread exceeds their own split and rerun references. Each assessed background counts once. Backgrounds reuse samples and are not independent replications.",
             "The bars describe variation over the tested choices. Each method has equal weight and its settings divide that weight equally. Differences also depend on the range and stringency of those settings.",
             "A background holds other processing choices fixed. Method means average the settings in that background. The outcome tables show observed sample totals and averages before block weighting.",
             "A missing split control means no sampling-noise estimate. Reruns describe repeatability only. Split differences in counts and proportions are scaled to full depth assuming independent sampling. Richness remains a half-depth diagnostic.",
