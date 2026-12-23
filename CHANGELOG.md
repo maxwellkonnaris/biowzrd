@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0rc2 · 2026-12-23
+
+* Fix the FASTQ report initialization error and cover it in headless Chrome. Regenerate older HTML reports with this version.
+* Match forward coordinates before ranking native and ampliseq sequence features. Export short feature identifiers and mapping tables. Withhold feature rankings when a shared region is unavailable.
+* Show sampled and available depth, project split noise separately and keep background choices fixed when the read cap changes.
+* Default to ALDEx3 gamma 0.5 and require BH significance in both directions to call a reversal.
+* Expand the synthetic demo and improve the visibility of More tools.
+* Add optional complementary FASTQ halves, pooling, paired-read strategy and VSEARCH clustering to the ampliseq planner. Skip taxonomy and import the appropriate output for each run.
+
 ## 0.11.0rc1 · 2026-12-23
 
 This unsigned preview changes the sampling and statistical defaults. Re-run earlier comparisons in a new output folder.

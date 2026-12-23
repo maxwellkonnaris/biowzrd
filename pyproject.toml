@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "biowzrd"
-version = "0.11.0rc1"
+version = "0.11.0rc2"
 description = "Reproducible public sequencing analysis, study imports, assay QC and ALDEx3 workflows"
 readme = "README.md"
 license = "GPL-3.0-only"

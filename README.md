@@ -2,9 +2,9 @@
 
 **Which step changed my counts?** Compare preprocessing methods on the same samples. See where reads disappeared, which features moved and whether a two-group ALDEx3 conclusion survived the choices you tested.
 
-[Download the app](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc1) · [Single-file Python app](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc1/biowzrd.pyz) · [Example reports](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc1/examples.zip) · [Changes](CHANGELOG.md)
+[Download the app](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc2) · [Single-file Python app](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc2/biowzrd.pyz) · [Example reports](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc2/examples.zip) · [Changes](CHANGELOG.md)
 
-**0.11.0rc1** · Python 3.10+ · GPL-3.0-only
+**0.11.0rc2** · Python 3.10+ · GPL-3.0-only
 
 ## Which processing step changed my counts?
 
@@ -65,7 +65,7 @@ Open **first-run/report.html**. Expect three stages and 38 files compared during
 
 ## Run the complete workbench
 
-Download an [unsigned build](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc1) for your system. Extract the ZIP and open **native/biowzrd** or **native/biowzrd.exe** in a writable folder. Select **Demo → Run tool → Open report**. The app creates **biowzrd-workspace** beside the executable. Choose **More tools** for downloads, QC and other analyses. If no native build is listed for your system, use the Python app below.
+Download an [unsigned build](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc2) for your system. Extract the ZIP and open **native/biowzrd** or **native/biowzrd.exe** in a writable folder. Select **Demo → Run tool → Open report**. The app creates **biowzrd-workspace** beside the executable. Choose **More tools** for downloads, QC and other analyses. If no native build is listed for your system, use the Python app below.
 
 The universal **biowzrd** artifact also runs from one Python file with Python 3.10 or newer.
 
@@ -88,7 +88,7 @@ The standalone browser app includes an interactive example, metadata audit, a si
 
 ## Try the Python app
 
-Download [biowzrd.pyz](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc1/biowzrd.pyz) and open a terminal in the same folder. Core commands require Python 3.10 or newer.
+Download [biowzrd.pyz](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc2/biowzrd.pyz) and open a terminal in the same folder. Core commands require Python 3.10 or newer.
 
 ~~~sh
 python biowzrd.pyz demo -o example
@@ -98,10 +98,10 @@ On macOS or Linux, use **python3** if needed. On Windows, **py** also works. The
 
 ## Install the command
 
-Download the wheel from [GitHub Releases](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc1) and run in an active Python environment
+Download the wheel from [GitHub Releases](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc2) and run in an active Python environment
 
 ~~~sh
-python -m pip install biowzrd-0.11.0rc1-py3-none-any.whl
+python -m pip install biowzrd-0.11.0rc2-py3-none-any.whl
 biowzrd demo
 biowzrd doctor
 ~~~
