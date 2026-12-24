@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* Follow any detected feature across full pipelines. Keep nondetections in finding shares, flag group-wide zeros and explain traced read assignments.
+* Balance sampled grids, estimate chance allocation and include pipeline reweighting in partial-grid intervals. Show matched magnitudes and named pair interactions.
+
 * Compare full or seeded subsets of joint processing grids, including imported counts and local reference panels.
 * Partition final outcomes into method, parameter and combination shares with split controls, biological bootstrap intervals and leave-one-option-out checks.
 * Trace detection losses, group gaps, shifts from known truth and ALDEx3 changes to processing choices in an offline report.

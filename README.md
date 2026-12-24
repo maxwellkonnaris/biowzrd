@@ -27,7 +27,7 @@ biowzrd sensitivity --demo --joint --max-pipelines 60 -o grid
 biowzrd verify grid
 ~~~
 
-Open **grid/report.html**. Compare counts, relative abundance, detected features and zeros. Each outcome shows the shares attributed to methods, settings and combinations, alongside split-read noise and biological uncertainty when estimable. Inspect which option makes a feature disappear and whether the ranking changes when an option is removed. The [joint analysis guide](docs/sensitivity.md#compare-combinations-of-steps) covers user-supplied reference databases, known truth, external pipelines and optional ALDEx3 refits. The rc2 downloads above predate this mode.
+Open **grid/report.html**. Compare counts, relative abundance, detected features and zeros. Each outcome shows the shares attributed to methods, settings and combinations, alongside split-read noise and biological uncertainty when estimable. Inspect which option makes a feature disappear and whether the ranking changes when an option is removed. Search for any feature to inspect all its pipelines, trace read fates and check whole-group zeros. Incomplete grids show raw and chance-adjusted shares. Named processing pairs appear when matched comparisons support them. The [joint analysis guide](docs/sensitivity.md#compare-combinations-of-steps) covers user-supplied reference databases, known truth, external pipelines and optional ALDEx3 refits. The rc2 downloads above predate this mode.
 
 ## Try a public 16S dataset
 
