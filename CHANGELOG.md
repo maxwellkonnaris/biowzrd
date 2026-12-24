@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Compare complete, predeclared amplicon workflows. Separate between-workflow variation from each workflow’s settings. Preserve native counts and label stress runs separately.
+
 * Draw a balanced random estimation grid before adding one-step comparison runs. Report sensitivity ranges without claiming full-grid coverage.
 * Limit finding shares to features significant in an estimation pipeline. Require at least 10 reads in the same group in a single alternative estimation pipeline for a group-zero flag.
 

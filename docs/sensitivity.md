@@ -10,6 +10,39 @@ biowzrd replay review -o repeat
 
 Open `review/report.html` offline. The first chart ranks final relative abundance. Click a bar to inspect the tested settings, background range and features. Switch to depth, number of features present or feature counts. Compare the intermediate and final views to see whether downstream processing attenuated a change. Inspect empty samples, missing controls and omissions before interpreting ranks. The [matrix benchmark](benchmark.md) still provides paired tests, detection and profile distances for named pipelines.
 
+## Compare complete workflows
+
+Use `sensitivity --workflows` for primer-free, demultiplexed amplicons in a dedicated folder. Install this development version with the analysis extra. Supply the longest expected **primer-free** insert, including biological length variation, for paired reads. Replace 260 below with your assay's upper bound. Omit the length for single-end reads.
+
+~~~sh
+biowzrd sensitivity --workflows --inputs reads --amplicon-length 260 --plan-only -o review
+biowzrd sensitivity --workflows --inputs reads --amplicon-length 260 -o comparison
+biowzrd verify comparison
+~~~
+
+Planning reads the input qualities and validates mate pairing without running external tools. Inspect `review/report.html`, `quality_bins.tsv`, `workflows.tsv` and `design.tsv`. Copy the reviewed `workflows.tsv` into the input directory to freeze or edit the levels before running. Each row gives workflow, setting, value, reason, source and tier. Rows for a setting replace its defaults. The first main value sets its baseline. A stress value replaces one setting on that workflow's baseline and never enters the main estimates. Use a new output folder each time. The full run records the planned configurations before execution and uses all reads. No random grid subset or 5,000-read cap applies. All compatible main settings within a workflow are crossed. If the grid exceeds the cap, narrow it explicitly or increase `--max-pipelines`.
+
+### What runs
+
+* **DADA2** uses Rscript and Bioconductor dada2. Filter and trim, learn errors and infer each direction, merge denoised mates, construct the sequence table and remove chimeras. The [DADA2 tutorial](https://benjjneb.github.io/dada2/tutorial.html) motivates expected-error filtering, independent, pseudo and pooled inference and consensus chimera removal. Enter paired truncation or expected-error values as forward:reverse. Zero means no fixed truncation. Biowzrd proposes a study-specific comparison when possible. It cuts before the first 10-base quality bin beginning after base 50 with mean quality below Q25 in any library, separately by direction. This heuristic needs human review. The tutorial's 240/160 example is study-specific. The automated candidate must preserve at least 20 bases of expected overlap for every observed length pair. Explicit plans must have feasible reads in every sample. Actual overlap, indels, quality trimming and filtering can still prevent a merge.
+* **VSEARCH UNOISE** merges first for paired input, filters by expected errors, dereplicates globally, uses `cluster_unoise` with default minimum size 8 and alpha 2, then `uchime3_denovo`. The final table recruits filtered sequences to surviving centroids with `usearch_global` at 97% identity, one accepted hit. This is a VSEARCH implementation. It does not reproduce proprietary USEARCH results by definition.
+* **VSEARCH OTU** shares the merge and filter stages, compares inclusion and exclusion of singleton sequences in centroid discovery, clusters by abundance at [97% and 99% identity](https://pmc.ncbi.nlm.nih.gov/articles/PMC5012273/), removes chimeras with `uchime_denovo`, then recruits filtered sequences at the clustering threshold. See the [VSEARCH manual](https://manpages.debian.org/testing/vsearch/vsearch.1.en.html) for tool defaults. The alternative overlap and filtering thresholds are sensitivity choices. They are not universal recommendations.
+
+The default requires both tools. Use `--vsearch` alone for both VSEARCH workflows or `--dada2` alone for DADA2. Use `--case Yungay --control Baquedano` with a matching `groups.tsv` and locally installed ALDEx3 to check findings. Keep matched-pair labels and blocks aligned. Enter the dataset name `Reads` for native FASTQ. Legacy `--joint` and `--demo` experiments are separate step-level pilots and do not estimate this workflow comparison.
+
+### Reading the split
+
+The population here is the **declared finite grid**. Workflows are equally weighted, then configurations within each workflow are equally weighted. For each sample, between-workflow variance measures spread of workflow means about their equally weighted center. Within-workflow variance averages each workflow's mean squared distance from its own center. The two add to total variance. For vector outcomes, sum over feature coordinates. Average samples within biological blocks, giving each block equal weight. Each setting's contribution within its own complete grid is the variance of its level means. The remainder contains interactions. Within percentages use that workflow's denominator. Zero total variation has no percentage split. These are descriptive quantities without confidence intervals or a sampling-noise correction. A high share can accompany a tiny difference. Compare `workflow_distances.tsv` for absolute count differences and composition redistributed between mean profiles.
+
+With ALDEx3 the findings panel covers features significant in any main run. It distinguishes significant, nonsignificant and undetected states. A missing test on that panel prevents its split. `conclusions.tsv` separately checks whether direction and adjusted significance persist across all main runs. A failed or empty main pipeline withholds that dataset's split. Inspect `run_status.tsv` and keep the failed rows. Review stress results separately in the count tables.
+
+### Inspecting or importing results
+
+* `native_counts.tsv` retains unprojected final counts and original feature IDs. `counts.tsv` uses the common coordinates. Both are sparse. An omitted feature in a completed sample is zero. The original FASTQ stays at its hashed input path. Intermediate tool scratch files are temporary.
+* Native runs use the shared forward window, assuming a common start and orientation. Different variants may collapse, and OTU centroids can differ from ASV labels. This comparison cannot prove biological equivalence. Use an explicit `feature_map.tsv` on import to compare a common taxonomy instead. Inspect `shared_regions.tsv`, `step_reads.tsv`, `sample_metrics.tsv` and `taxon_profiles.tsv`.
+* Supply `design.tsv` with run, dataset, workflow, configuration and reason. Use JSON like `{"pool":["DADA2","pseudo"]}` or `{"identity":["OTU","0.97"]}`. Keys must match within each workflow only. Optional role is `choice` or `stress`. Supply `counts.tsv` with run, sample, feature and count. Include all planned rows and a status for each failure. All primary runs must cover the same samples. Reuse the existing feature-map, group and block formats. Only compare like units and features.
+* A complete grid can be expensive. Planning scans the full input. Execution repeats native processing and retains full matrices for comparison. Intermediate disk use and memory scale with library size and the number of configurations. Keep original inputs, the run lock, all exported tables and their checksums for replay.
+
 ## Compare combinations of steps
 
 Install this branch with `python -m pip install '.[analysis]'` in a virtual environment. In **Which step changed my counts?**, select **Demo** and **Joint** and set **Max pipelines** to 60. The equivalent commands are

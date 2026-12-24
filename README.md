@@ -6,6 +6,17 @@
 
 **0.11.0rc2** · Python 3.10+ · GPL-3.0-only
 
+## Compare complete amplicon workflows
+
+On this branch, run DADA2, VSEARCH UNOISE and VSEARCH OTU on the same primer-free libraries. Each workflow has its own order and settings. Open the report to compare workflows, then select a workflow to inspect its settings. A plan can be reviewed without installing the external tools.
+
+~~~sh
+biowzrd sensitivity --workflows --inputs reads --plan-only -o review
+biowzrd sensitivity --workflows --inputs reads -o comparison
+~~~
+
+For paired reads add `--amplicon-length N` to both commands, using the longest expected primer-free insert in bases. Review the [settings, requirements and output tables](docs/sensitivity.md#compare-complete-workflows). This uses all reads and a complete grid. The rc2 downloads predate this feature.
+
 ## Which processing step changed my counts?
 
 Open **Which step changed my counts?**, select **Demo**, then **Run tool**. Switch between relative abundance, depth, richness and raw counts. Select a step to see how much changed between tools, how much changed with settings, and how that compares with repeated runs and split samples.
