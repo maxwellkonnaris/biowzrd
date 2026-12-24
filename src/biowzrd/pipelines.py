@@ -481,11 +481,13 @@ def replay(directory, output, inputs=None):
         raise ValueError("Choose a verified pipeline directory")
     lock = check_products(directory)
     if lock["recipe"]=="sensitivity":
-        from .cli import parser
-        from .sensitivity import sensitivity
-        args=automation.prepare(parser(),dict(command="sensitivity",arguments={**{k:v for k,v in lock["options"].items() if v is not None},"output":str(output)}))
-        if not set(lock["options"])<=vars(args).keys()-{"inputs","output","command","json"}:
-            raise ValueError("Unexpected replay settings")
-        genus_map = directory / "genus_map.tsv" if "genus_map.tsv" in lock["products"] else None
-        return sensitivity(output, inputs=inputs, expected=lock, verified_genus=genus_map, **lock["options"])
+        from .cli import PROBE_INSTALL, probe_available
+
+        if "probe" not in lock.get("environment", {}):
+            raise ValueError("Replay this older sensitivity report with the original Biowzrd build recorded in run.lock.json.")
+        if not probe_available():
+            raise ImportError(PROBE_INSTALL)
+        from probe_seq.pipelines import replay as probe_replay
+
+        return probe_replay(directory, output, inputs)
     return run(output, inputs=inputs, expected=lock)

@@ -577,8 +577,8 @@
         timer,
         previewUrl;
       const groups = {
-        "Start here": "sensitivity",
-        "Studies and benchmarks": "get quality compare benchmark design",
+        "Start here": "get quality compare",
+        "PROBE · Preprocessing": "sensitivity benchmark design",
         Workflows: "pipeline replay catalog",
         "Public studies": "geo geo-import subset gdc quant",
         "Assay quality": "fastqc peaks methylation variants",
@@ -660,7 +660,7 @@
       function nav() {
         const q = $("search").value.toLowerCase();
         const more=el("details");
-        more.open=Boolean(q||($("nav").querySelector("details")?.open)||active?.name!=="sensitivity");
+        more.open=Boolean(q||($("nav").querySelector("details")?.open)||!["get","quality","compare"].includes(active?.name));
         more.append(el("summary","More tools"));
         $("nav").replaceChildren();
         for (const g of Object.keys(groups)) {
@@ -1115,8 +1115,8 @@
         }
         for (const file of ["counts.tsv","estimated_counts.tsv"]) {
           const path = imported ? "data/" + file : file;
-          if (j.files?.includes(path) || (imported && file === "counts.tsv"))
-            follow("Benchmark this matrix →", "benchmark", {matrices:[dir + "/" + file]});
+          if (catalog.some(t=>t.name==="benchmark") && (j.files?.includes(path) || (imported && file === "counts.tsv")) && !["benchmark","sensitivity"].includes(j.command))
+            follow("Compare matrices in PROBE →", "benchmark", {matrices:[dir + "/" + file]});
         }
         if (imported || (j.files?.includes("counts.tsv") && j.files.includes("samples.tsv"))) {
           next.append(
@@ -1318,7 +1318,17 @@
           catalog.length +
           " tools · Files stay in your workspace unless you choose a network tool.";
         $("location").textContent = data.workspace;
-        choose(catalog.find((t) => t.name === "sensitivity"));
+        const partner=el("p");partner.style.cssText="color:#c8dfeb;font-size:14px;padding:12px 6px;line-height:1.5";
+        if(catalog.some(t=>t.name==="sensitivity")){
+          const launch=button("Open PROBE tools",()=>choose(catalog.find(t=>t.name==="sensitivity")));
+          launch.style.cssText="color:#102e42;background:#91ecd5;border:0;font-weight:650";
+          partner.append(launch);
+        }else{
+          const link=el("a","PROBE ↗");link.href="https://github.com/maxwellkonnaris/PROBE";link.rel="noopener";link.target="_blank";link.style.color="#83ead5";
+          partner.append("Compare preprocessing choices with ",link);
+        }
+        $("nav").after(partner);
+        choose(catalog.find((t) => t.name === "get"));
         await poll();
       })();
     </script>

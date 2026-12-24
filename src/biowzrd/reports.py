@@ -14,9 +14,6 @@ from .tools import workdir
 
 def studio(destination, data=None, plot=None):
     page = "quality.html" if data and data.get("kind") in ("quality", "compare") else "studio.html"
-    if data and data.get("kind") in ("benchmark","sensitivity","joint"):
-        page = data["kind"] + ".html"
-        data = dict(data, plot=plot)
     template = files("biowzrd").joinpath(page).read_text(encoding="utf8")
     if page == "quality.html":
         fragment = files("biowzrd").joinpath("explore.html").read_text(encoding="utf8")

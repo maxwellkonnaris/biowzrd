@@ -1,63 +1,48 @@
-# biowzrd
+![Biowzrd · Public sequencing data](docs/biowzrd.svg)
 
-**Which step changed my counts?** Compare preprocessing methods on the same samples. See where reads disappeared, which features moved and whether a two-group ALDEx3 conclusion survived the choices you tested.
+# Biowzrd
 
-[Download the app](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc2) · [Single-file Python app](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc2/biowzrd.pyz) · [Example reports](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc2/examples.zip) · [Changes](CHANGELOG.md)
+**Find a public study, check every file and explore the samples.** Start from a study accession, a file link or data already on your computer. Inspect sample metadata, read quality and between-study differences before choosing an analysis.
 
-**0.11.0rc2** · Python 3.10+ · GPL-3.0-only
+[Download this branch](https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/feature/biowzrd-suite.zip) · [Supported archives](docs/public-studies.md) · [Quality reports](docs/quality.md) · [Pipeline recipes](docs/pipelines.md) · [For AI clients](docs/automation.md)
 
-## Compare complete amplicon workflows
+## Start locally
 
-On this branch, run DADA2, VSEARCH UNOISE and VSEARCH OTU on the same primer-free libraries. Each workflow has its own order and settings. Open the report to compare workflows, then select a workflow to inspect its settings. A plan can be reviewed without installing the external tools.
-
-~~~sh
-biowzrd sensitivity --workflows --inputs reads --plan-only -o review
-biowzrd sensitivity --workflows --inputs reads -o comparison
-~~~
-
-For paired reads add `--amplicon-length N` to both commands, using the longest expected primer-free insert in bases. Review the [settings, requirements and output tables](docs/sensitivity.md#compare-complete-workflows). This uses all reads plus two split controls per main configuration. Review the run count before execution. Supply a genus mapping or training FASTA to compare at both resolutions. The report distinguishes varied settings from fixed ones. The rc2 downloads predate this feature.
-
-## Which processing step changed my counts?
-
-Open **Which step changed my counts?**, select **Demo**, then **Run tool**. Switch between relative abundance, depth, richness and raw counts. Select a step to see how much changed between tools, how much changed with settings, and how that compares with repeated runs and split samples.
+This is the **0.11.0rc3.dev7** development branch. Use Python 3.10 or later in a fresh environment. From the extracted source folder, run
 
 ~~~sh
-biowzrd sensitivity --demo -o step-review
-biowzrd verify step-review
+python -m pip install .
+biowzrd workbench
 ~~~
 
-Open **step-review/report.html**. Start on Synthetic 2 and look under **What should I do?** Each step shows how often the change exceeded the noise for that combination of other settings. Inspect low-depth flags before interpreting the count. Biowzrd automatically compares method averages, individual settings and matched samples. Select a step to inspect paired changes, a sample heatmap and downloadable tables. Use an amplicon FASTQ folder (up to 5,000 seeded fragments per sample by default) or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
-
-## Which choices explain the total variation?
-
-The development branch adds a joint comparison. From this checkout, install the analysis extra and run the offline example.
+The browser opens on **Download and check**. Try **Preview GEO study** to see a file list before transfer. For a fully offline example, choose **Check a folder → Open quality demo**, or run
 
 ~~~sh
-python -m pip install '.[analysis]'
-biowzrd sensitivity --demo --joint --max-pipelines 60 -o grid
-biowzrd verify grid
+biowzrd quality --demo -o audit
+biowzrd verify audit
 ~~~
 
-Open **grid/report.html**. Compare counts, relative abundance, detected features and zeros. Each outcome shows the shares attributed to methods, settings and combinations, alongside split-read noise and biological uncertainty when estimable. Inspect which option makes a feature disappear and whether the ranking changes when an option is removed. Search significant features, group-zero flags and large count changes. Open **Details** for the full breakdown. Use `taxon_profiles.tsv` for every feature and pipeline. The 60 estimation pipelines are selected before adding up to 20 extra one-step comparison runs per dataset. Disable extras with `--matched-runs 0`. Incomplete grids show raw and chance-adjusted shares with descriptive sensitivity ranges. Finding shares include only features significant in an estimation pipeline. Detection still covers all observed features. Named processing pairs appear when matched comparisons support them. The [joint analysis guide](docs/sensitivity.md#compare-combinations-of-steps) covers user-supplied reference databases, known truth, external pipelines and optional ALDEx3 refits. The rc2 downloads above predate this mode.
+Open **audit/report.html**. Inspect the flagged libraries and the evidence behind each flag. Reports work offline. Use a new output directory for each run.
 
-## Try a public 16S dataset
+| Your question | Start here |
+| --- | --- |
+| Which studies and files are available? | [Search public archives](docs/public-studies.md) |
+| Which samples need closer inspection? | [Review quality and coverage](docs/quality.md) |
+| Do my study cohorts look comparable? | [Compare studies](docs/explore.md) |
+| Can I rerun this analysis? | [Save and replay a pipeline](docs/pipelines.md) |
+| Would a different preprocessing choice change my finding? | [Open PROBE](https://github.com/maxwellkonnaris/PROBE) |
 
-The [Atacama soil notebook](docs/atacama.ipynb) starts with the [QIIME 2 soil tutorial data](https://docs.qiime2.org/2024.10/tutorials/atacama-soils/) and compares independent and pooled DADA2 inference. It uses 1,500 forward reads per library, one library per site and six sites per transect. Run the notebook with this branch installed and Rscript, DADA2 and ALDEx3 available.
+## Connect PROBE
 
-In the local example, independent inference assigned 15,399 of 18,000 reads and pooled inference assigned 16,659. Pooling increased the mean number of detected features per sample from 71 to 234. Relative-abundance spread was 0.00249 against a split reference of 0.00863. This describes one fixed trimming and filtering configuration. Of 754 features in the ALDEx3 summaries, 453 were tested in both pipelines and none of those reached BH-adjusted p below 0.05. The remaining 301 had incomplete evidence.
-
-This check favors higher-coverage sites, uses the local DADA2 adapter and skips chimera removal. It cannot establish a transect effect or validate an external nf-core/ampliseq installation.
-
-## Benchmark preprocessing
-
-Open **More tools → Benchmark preprocessing → Synthetic example → Run tool**. Try **Count matrices** to compare up to 64 processing methods on the same samples. Choose **FASTQ folder** to measure how trimming and filtering change read properties. Native builds include NumPy. The Python version needs the analysis extra for benchmarking.
+[PROBE](https://github.com/maxwellkonnaris/PROBE) owns preprocessing sensitivity, matched benchmarks and experiment design. It also accepts existing run tables and count matrices independently. Install it in the same Python environment and restart the workbench to enable the PROBE tools.
 
 ~~~sh
-biowzrd benchmark --demo -o benchmark-example
-biowzrd benchmark --matrices original.tsv filtered.tsv --labels Original Filtered -o benchmark
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip
+probe demo -o tour
+biowzrd benchmark --matrices original.tsv filtered.tsv -o comparison
 ~~~
 
-Open **benchmark/report.html**. Inspect total yield, detection changes, composition, feature variability and paired tests. Supply a block table for repeated donors. See [benchmarking methods and examples](docs/benchmark.md).
+Use your own feature-by-sample matrices for the last command. The existing `biowzrd sensitivity`, `biowzrd design` and `biowzrd benchmark` commands use PROBE's implementation and argument definitions. Biowzrd works on its own for study acquisition, QC, comparisons and routine analysis. Keep the original build for replaying pre-split sensitivity reports.
 
 ## Compare studies
 
@@ -76,7 +61,7 @@ The report distinguishes file integrity, read quality, DNA mixture estimates, fi
 [Supported archives and file links](docs/public-studies.md) · [How to interpret quality flags](docs/quality.md)
 
 ~~~sh
-python biowzrd.pyz get GSE52778 --execute -o airway
+biowzrd get GSE52778 --execute -o airway
 ~~~
 
 The study files are in **airway/data/**. Open **airway/quality/report.html**. Omit **--execute** to preview only.
@@ -88,13 +73,15 @@ Have your own files? Import GDC STAR counts, Salmon, kallisto or RSEM tables. Re
 Choose from [27 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 32 external nf-core projects. It can check for updates weekly without changing saved analyses.
 
 ~~~sh
-python biowzrd.pyz pipeline -o first-run
-python biowzrd.pyz replay first-run -o replay
+biowzrd pipeline -o first-run
+biowzrd replay first-run -o replay
 ~~~
 
 Open **first-run/report.html**. Expect three stages and 38 files compared during replay. [Read the study design, scale sensitivity and verification guide](docs/pipelines.md).
 
-## Run the complete workbench
+## Older standalone downloads (0.11.0rc2)
+
+These builds predate the split. Use the source installation above for the redesigned workbench and PROBE integration.
 
 Download an [unsigned build](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc2) for your system. Extract the ZIP and open **native/biowzrd** or **native/biowzrd.exe** in a writable folder. Select **Demo → Run tool → Open report**. The app creates **biowzrd-workspace** beside the executable. Choose **More tools** for downloads, QC and other analyses. If no native build is listed for your system, use the Python app below.
 
