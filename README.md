@@ -15,7 +15,7 @@ biowzrd sensitivity --workflows --inputs reads --plan-only -o review
 biowzrd sensitivity --workflows --inputs reads -o comparison
 ~~~
 
-For paired reads add `--amplicon-length N` to both commands, using the longest expected primer-free insert in bases. Review the [settings, requirements and output tables](docs/sensitivity.md#compare-complete-workflows). This uses all reads and a complete grid. The rc2 downloads predate this feature.
+For paired reads add `--amplicon-length N` to both commands, using the longest expected primer-free insert in bases. Review the [settings, requirements and output tables](docs/sensitivity.md#compare-complete-workflows). This uses all reads plus two split controls per main configuration. Review the run count before execution. Supply a genus mapping or training FASTA to compare at both resolutions. The report distinguishes varied settings from fixed ones. The rc2 downloads predate this feature.
 
 ## Which processing step changed my counts?
 
