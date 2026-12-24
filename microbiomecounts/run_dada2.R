@@ -6,7 +6,7 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                       learn_bases = 1e8, order = "random", min_overlap = 12,
                       mismatches = 0, bootstrap = 50, rank = "Genus", trace_reads = 0) {
   if (!grepl("^[[:alnum:]][[:alnum:]_.-]*$", biop)) stop("Invalid project identifier")
-  if (threads < 1 || max_ee <= 0 || bootstrap > 100) stop("Invalid DADA2 settings")
+  if (threads < 1 || any(!is.finite(max_ee) | max_ee <= 0) || bootstrap > 100) stop("Invalid DADA2 settings")
   sep <- if (grepl("\t", readLines(inputfile, n = 1L))) "\t" else ","
   tab <- read.csv(inputfile, sep = sep, colClasses = "character", check.names = FALSE,
                   na.strings = character(), fill = FALSE)
@@ -31,6 +31,7 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   set.seed(seed)
   filt <- file.path(folder, paste0(seq_along(ids), "_F.fastq.gz"))
   rev <- if (reverse) file.path(folder, paste0(seq_along(ids), "_R.fastq.gz")) else NULL
+  if (length(max_ee) > 1 && (!reverse || length(max_ee) != 2)) stop("Check max_ee against mate layout")
   lengths <- if (reverse) c(trunc, reverse_trunc) else trunc
   stats <- dada2::filterAndTrim(files, filt, rev = mates, filt.rev = rev, truncLen = lengths,
                                 maxEE = max_ee, truncQ = 2, maxN = 0, rm.phix = TRUE,
@@ -109,7 +110,8 @@ if (sys.nframe() == 0L) {
     key <- sub("=.*", "", substring(arg,3))
     if (!key %in% names(formals(run_dada2))[-(1:6)]) stop("Unknown setting")
     value <- sub("^[^=]*=", "", arg)
-    values[[key]] <- if (key %in% c("use","pool","chimera","order","rank")) value else as.numeric(value)
+    values[[key]] <- if (key == "max_ee") as.numeric(strsplit(value, ":", fixed = TRUE)[[1]]) else
+      if (key %in% c("use","pool","chimera","order","rank")) value else as.numeric(value)
   }
   do.call(run_dada2, c(list(args[1], args[2], as.integer(args[3]), args[4], debug,
           if (length(args)==5) args[5] else Sys.getenv("RDP_DATABASE","rdp_19_toGenus_trainset.fa.gz")),values))

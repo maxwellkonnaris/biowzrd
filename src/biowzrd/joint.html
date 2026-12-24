@@ -13,12 +13,12 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 #overview td:nth-child(3){width:31%;font-weight:650}.share{display:flex;align-items:center;gap:10px}.share span{min-width:54px;text-align:right}
 #details>summary{color:#00665f}#details[open]>summary{margin-bottom:14px}#checks{font-weight:400;margin-left:8px}
 #selection{margin-bottom:0}#explorer label{vertical-align:top}#feature{max-width:min(440px,74vw)}
-@media(max-width:650px){section,details{padding:12px}.intro select{max-width:77vw}#overview .track{display:none}#overview td:nth-child(3){width:auto}#overview :is(td,th){padding:6px 3px;font-size:12px}.share span{text-align:left;min-width:0}#overview td:last-child{width:32%}#evidence{font-size:16px}#details>section,#details>details{padding:9px}}
+@media(max-width:650px){section,details{padding:12px}.intro select{max-width:77vw}#overview .track{display:none}#overview td:nth-child(3){width:auto}#overview :is(td,th){padding:6px 3px;font-size:12px}.share span{text-align:left;min-width:0}#overview td:last-child{width:32%}#overview td>.track{display:flex;min-width:40px}#evidence{font-size:16px}#details>section,#details>details{padding:9px}}
 </style>
 <header id="head"></header>
 <main>
 <section class="intro">
-<div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label></div>
+<div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label><label id="workflowLabel" style="display:none">Breakdown<select id="workflow"></select></label></div>
 <h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
 <p id="scope" class="small"></p></section>
 <section class="overview"><div id="overview" class="wrap"></div></section>
@@ -30,7 +30,7 @@ h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;f
 <div id="warnings"></div>
 <h2>What accounts for the variation?</h2>
 <p class="small">Shares divide the observed spread. Split noise is shown in percentage points of that total. Option averages describe estimation pipelines. The overview compares the most separated option averages within each source. Findings count significant features per tested pipeline. Matched comparisons measure the fraction of relative abundance redistributed and the number of features gained or lost per sample. Effect sizes show the root mean square contribution per common feature. A dash means no comparable measurement.</p>
-<div id="partition" class="wrap"></div><p id="note" class="small"></p>
+<p id="workflowInfo" class="small" hidden></p><div id="partition" class="wrap"></div><p id="note" class="small"></p>
 <section id="detection"><h2>How many features were detected?</h2><p class="small">Mean per sample, across pipelines with the listed option. Bars divide the same feature set into detected features and zeros.</p><div class="wrap" id="detChart"></div></section>
 <div id="panels"></div><details><summary>Methods and limits</summary><ul id="notes"></ul></details>
 </details>
@@ -86,7 +86,7 @@ function taxonPage(d,pick){
    const box=$("profile");
    box.append(el("h3",f),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+".":"")));
    if(!runs){
-     box.append(el("p","Group-zero flags in "+flagged+" pipelines. See taxon_profiles.tsv and read_fates.tsv for the full record."));
+     box.append(el("p","Group-zero flags in "+flagged+" pipelines. See taxon_profiles.tsv for the full record."));
      return
    }
    const flags=runs.filter(r=>r[2]==="significant"&&r[3]);
@@ -111,7 +111,7 @@ function taxonPage(d,pick){
      box.append(el("p","Where counts went in matched sample comparisons — "+Object.entries(totals).map(([k,v])=>k+" "+v.toLocaleString()).join(", ")+". Fragments may contribute in more than one comparison."));
      show("Which change produced a zero?",["Step","Present in","Zero in","Sample","Read fate","Destination","Reads"],paths.slice().sort((a,b)=>b[6]-a[6]).slice(0,300));
      if(truncated)box.append(el("small","Showing "+paths.length+" example rows. See read_fates.tsv for all routes."));
-   }else box.append(el("p","No matched positive-to-zero comparisons between nonempty libraries for this feature."));
+   }else if(!report.settings.workflows)box.append(el("p","No matched positive-to-zero comparisons between nonempty libraries for this feature."));
    show("Every estimation pipeline",["Run","Reads","State","Zero group","Log₂ effect","BH adjusted p","Settings"],runs.map(r=>[...r,(byRun.get(r[0])||[]).map(o=>o.step+" = "+o.method+" "+o.setting).join(" · ")]));
  }
  function filter(){
@@ -191,8 +191,54 @@ function bar(row){
  const track=el("div");track.className="track "+row.component;const fill=el("i");
  fill.style.width=(row.share_pct||0)+"%";track.append(fill);return track
 }
+const settingName=k=>({max_ee:"Expected-error limit",min_overlap:"Minimum overlap",max_diffs:"Mismatch limit",pool:"Pooling",minsize:"Minimum abundance",identity:"Clustering identity",alpha:"UNOISE alpha",singletons:"Singleton handling",truncation:"Truncation length",chimera:"Chimera removal"}[k]||nice(k));
+function workflowView(d,pick,reset){
+ const all=pick("workflow_shares"),runs=pick("runs"),main=runs.filter(r=>r.role==="choice"), grid=pick("grid")[0];
+ const metrics=[...new Set(all.map(r=>r.outcome))];
+ if(reset)$("metric").replaceChildren(...metrics.map(m=>new Option(outcomes[m],m)));
+ const m=$("metric").value,rows=all.filter(r=>r.outcome===m),overall=rows.filter(r=>r.workflow==="All");
+ const names=[...new Set(main.map(r=>r.workflow))];
+ const control=$("workflow");
+ if(reset)control.replaceChildren(...(names.length===1?names:["All",...names]).map(w=>new Option(w==="All"?"All workflows":w,w)));
+ const w=control.value,scope=rows.filter(r=>r.workflow===w).sort((a,b)=>b.variance-a.variance);
+ const size=pick("workflow_distances");
+ const max=size.sort((a,b)=>m==="composition"?b.composition_moved_pct-a.composition_moved_pct:b.mean_absolute_count_sum-a.mean_absolute_count_sum)[0];
+ $("lead").textContent=!scope.length?"The planned comparison is unavailable.":!scope[0].total?"No variation in "+outcomes[m]+" for this selection.":w==="All"?pct(overall[0].share_pct)+" of the variation in "+outcomes[m].replace(/^[A-Z](?=[a-z])/,s=>s.toLowerCase())+" is between workflows.":w+" · "+settingName(scope[0].source)+" accounts for "+pct(scope[0].share_pct)+" of variation within this workflow.";
+ $("evidence").textContent=!scope.length?"Review failed or empty samples in Details.":w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean counts sum to "+decimal(max.mean_absolute_count_sum)+" reads per sample."):"";
+ $("action").textContent=w==="All"?"Select a workflow to examine its own settings. Each workflow receives equal weight.":"Shares use this workflow’s variance. Interactions capture changes that depend on several settings together.";
+ $("scope").textContent=main.length+" main runs · "+(runs.length-main.length)+" stress runs excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
+ $("overview").hidden=!scope.length;
+ table($("overview"),["Source","Share","% of variation"],scope.map(r=>[settingName(r.source),bar({share_pct:r.share_pct,component:r.source==="Interactions"?"combination":""}),pct(r.share_pct)]));
+ $("workflowInfo").hidden=false;
+ $("workflowInfo").textContent="Descriptive comparison of the declared grid. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
+ $("partition").parentElement.querySelector("h2").textContent="What was compared?";
+ $("workflowInfo").previousElementSibling.hidden=true;
+ $("partition").hidden=true;$("detection").hidden=true;
+ $("warnings").replaceChildren();$("panels").replaceChildren();
+ for(const warning of report.summary.warnings){const n=el("p",warning);n.className="warn";$("warnings").append(n)}
+ $("checks").textContent=report.summary.warnings.length?"Review warnings and runs":"Options, runs and methods";
+ taxonPage(d,pick);
+ const hits=new Map(pick("finding_counts").map(r=>[r.run,r.hits]));
+ const view=runs.filter(r=>w==="All"||r.workflow===w);
+ const stable=pick("stable");
+ if(report.settings.case){
+   if(scope.length)$("evidence").textContent+=" "+stable.length+" features retained direction and significance in every main run. Check ALDEx3 coverage.";
+   panel("Which findings survived every main run?","Consistent direction and BH-adjusted p below 0.05 in all main runs.","conclusions",stable,true);
+   panel("Which findings varied?","Includes incomplete evidence and changes in significance.","conclusions",pick("conclusions").filter(r=>r.conclusion!=="Direction and BH significance retained"));
+   panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
+ }
+ panel("How far apart were the workflows?","Means over the declared main settings. A read can contribute to both a loss and a gain in the absolute count sum.","workflow_distances",size,true);
+ const baseline=view.filter(r=>r.role==="choice"&&String(r.baseline).toLowerCase()==="true");
+ panel("Baseline workflows","First declared level of every setting. Assigned reads are means per sample on the common coordinates.","design",baseline.map(r=>({workflow:r.workflow,run:r.run,assigned:r.assigned,status:r.status,settings:r.configuration})),true);
+ panel("Which runs completed?","Assigned reads are means per sample. Stress runs are separate. Inspect native_counts.tsv for original identifiers and counts.tsv for the comparison coordinates.","run_status",view.map(r=>({run:r.run,workflow:r.workflow,role:r.role,baseline:r.baseline,status:r.status,assigned:r.assigned,significant:hits.get(r.run)??"",reason:r.reason,settings:r.configuration,justification:r.reason_for_choice})),true);
+ panel("Why these settings?","The first main value of each setting defines the baseline. See quality_bins.tsv for the FASTQ quality review.","workflow_levels",(p.workflow_levels||[]).filter(r=>w==="All"||r.workflow===w),true);
+ panel("Distribution of variation","Within-workflow percentages use a separate denominator for each workflow.","workflow_shares",rows);
+ panel("Group-zero flags","At least 10 reads in the same group under another main run.","group_zeros",pick("group_zeros"));
+ panel("How many fragments entered each run?","The same full libraries enter all workflows.","sampling",p.sampling||[]);
+}
 function render(reset){
  const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
+ if(report.settings.workflows){$("workflowLabel").style.display="inline-grid";$("workflow").onchange=()=>render(false);workflowView(d,pick,reset);return}
  const grid=pick("grid")[0],summary=pick("joint_summary");
  if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));
  const m=$("metric").value, rows=pick("shares_"+m), meta=summary.find(r=>r.outcome===m);

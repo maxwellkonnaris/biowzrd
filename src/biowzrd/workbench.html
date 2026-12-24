@@ -768,7 +768,7 @@
               ["pipeline", "analyze", "replay"].includes(t.name)
                 ? "Differential abundance requires R and ALDEx3. Descriptive analyses work without R."
                 : t.external
-                  ? t.name==="sensitivity" ? "Joint comparisons require NumPy. For a first run, select Demo and Joint and set Max pipelines to 60. VSEARCH and DADA2 require local installations if selected." : "Requires separately installed software. See Check installation."
+                  ? t.name==="sensitivity" ? "For complete workflows, use primer-free reads and select Workflows and Plan only. Enter the longest expected insert for pairs. Review the plan before running local DADA2 and VSEARCH. For a synthetic pilot, select Demo and Joint." : "Requires separately installed software. See Check installation."
                   : "",
             ].join(" "),
           );
@@ -793,7 +793,7 @@
                 ],
               }
             : t.name === "sensitivity"
-              ? {"Study or example":["inputs","demo","assay","output"], "Experiment settings":["joint","max_pipelines","matched_runs","steps","backgrounds","reads_per_sample","max_mismatch_rate","seed","draws","threads"], "Does my conclusion survive? · ALDEx3":["case","control","da_draws","gamma","finding_draws"],"R and BIOM export":["export_run"], "Optional local tools and provenance":["dada2","vsearch","container_digest","database_release"]}
+              ? {"Study or example":["inputs","demo","assay","output"], "Complete workflows":["workflows","amplicon_length","plan_only"], "Experiment settings":["joint","max_pipelines","matched_runs","steps","backgrounds","reads_per_sample","max_mismatch_rate","seed","draws","threads"], "Does my conclusion survive? · ALDEx3":["case","control","da_draws","gamma","finding_draws"],"R and BIOM export":["export_run"], "Optional local tools and provenance":["dada2","vsearch","container_digest","database_release"]}
             : t.name === "benchmark"
               ? {"Compare the same samples": ["matrices","output"], "Method settings and matching": ["labels","shared","design","blocks"], "Read settings": ["directory","feature","trim","min_mean"], "Example": ["demo"]}
             : t.name === "get"

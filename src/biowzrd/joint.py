@@ -23,6 +23,7 @@ def normalize(design, folder):
     rows = {}
     for row in design:
         d, run, role = row["dataset"], row["run"], row["role"]
+        d = (d, row.get("workflow", ""))
         raw = json.loads(row.get("configuration", "{}"))
         if (
             not isinstance(raw, dict)
@@ -57,6 +58,10 @@ def normalize(design, folder):
         seen.add(key)
         rows[run] = config
     for d, c, role in seen:
+        if role == "stress":
+            if (d, c, "choice") in seen:
+                raise ValueError("Stress run duplicates a main configuration")
+            continue
         if role == "matched":
             if (d, c, "choice") in seen:
                 raise ValueError(
@@ -1234,6 +1239,10 @@ def report(root, summary, opts, sections):
             dict(name=name, total=len(rows), columns=len(rows[0]), rows=rows[:10])
         )
         if name.startswith("shares_") or name in (
+            "workflow_shares",
+            "workflow_levels",
+            "workflow_status",
+            "workflow_distances",
             "joint_summary",
             "interactions",
             "grid",
@@ -1278,6 +1287,47 @@ def report(root, summary, opts, sections):
                 for items in data.values()
                 for r in (sorted(items, key=lambda x: -x[key]) if key else items)[:100]
             ]
+    if opts.get("workflows"):
+        depth = defaultdict(list)
+        for sample in sections["sample_metrics"]:
+            if sample["stage"] == "final":
+                depth[sample["run"]].append(sample["depth"])
+        detail["runs"] = [
+            dict(
+                assigned=fmean(depth[r["run"]]) if depth[r["run"]] else "",
+                dataset=r["dataset"],
+                run=r["run"],
+                workflow=r["workflow"],
+                role=r["role"],
+                baseline=r.get("baseline", False),
+                reason_for_choice=r.get("reason", ""),
+                configuration=r["configuration"],
+                **{k: v for k, v in status.items() if k != "run"},
+            )
+            for r, status in zip(sections["design"], sections["run_status"])
+        ]
+        detail["stable"] = [
+            r
+            for r in sections.get("conclusions", [])
+            if r["conclusion"] == "Direction and BH significance retained"
+        ]
+        return reports.save(
+            root,
+            "joint",
+            "Which workflow choices changed the result?",
+            summary,
+            {},
+            [
+                "Each workflow has equal weight. Within a workflow each main configuration has equal weight. Biological blocks have equal weight, with samples averaged within blocks.",
+                "Between compares workflow means. Within averages the workflow variances. Each setting share uses its own workflow variance as denominator. Interactions are the remainder after the individual settings. A dash means zero total spread.",
+                "These are descriptive shares on the predeclared grid. They do not establish accuracy or sampling uncertainty. An incomplete main run withholds the split. Stress runs never enter the primary comparison.",
+                "Shared sequence coordinates can collapse distinct variants and OTU membership can differ from ASV identity. Inspect native_counts.tsv, feature_map.tsv and shared_regions.tsv before interpreting differences.",
+                "Finding states compare significance, nonsignificance and nondetection for features significant in at least one main run. Stable findings require consistent direction and BH-adjusted p below 0.05 in every main pipeline.",
+            ],
+            opts,
+            previews=previews,
+            plot=detail,
+        )
     return reports.save(
         root,
         "joint",

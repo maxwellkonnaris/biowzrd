@@ -352,7 +352,7 @@ def align_features(design, matrices, mappings):
         for stage, cols in matrices.get(run, {}).items():
             offset = 0 if stage == "immediate" and row["step"] == "primers" else front
             offsets[run, stage] = offset
-            if row.get("role") == "matched":
+            if row.get("role") in ("matched","stress"):
                 continue
             start = max(start, offset)
             for counts in cols.values():

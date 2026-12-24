@@ -3,5 +3,5 @@
 from .reads import inventory, summarize
 from .tables import join_metadata, make_manifest
 
-__version__ = "0.11.0rc3.dev4"
+__version__ = "0.11.0rc3.dev5"
 __all__ = ["inventory", "summarize", "join_metadata", "make_manifest"]

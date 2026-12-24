@@ -40,9 +40,20 @@ def records(folder, file, columns):
 
 
 def imported(folder, joint=False):
-    design = list(
-        records(folder, "design.tsv", "run dataset background step tool setting")
-    )
+    design = list(records(folder, "design.tsv", "run dataset"))
+    for row in design:
+        if joint and "workflow" in row:
+            for key, value in dict(
+                background=row["run"],
+                step="joint",
+                tool=row["workflow"],
+                setting=row["run"],
+            ).items():
+                row.setdefault(key, value)
+        if not all(
+            row.get(k, "").strip() for k in ("background", "step", "tool", "setting")
+        ):
+            raise ValueError("Supply background, step, tool and setting for each run")
     runs = {r["run"]: r for r in design}
     if not design or len(runs) != len(design):
         raise ValueError("Supply a nonempty design.tsv with unique run IDs")
@@ -50,7 +61,9 @@ def imported(folder, joint=False):
     backgrounds = {}
     for r in design:
         if joint:
-            if r.setdefault("role", "choice") not in (*ROLES, "matched"):
+            if r.setdefault("role", "choice") not in (
+                ("choice", "stress") if "workflow" in r else (*ROLES, "matched")
+            ):
                 raise ValueError("Unknown control role")
             if not isinstance(json.loads(r.get("configuration", "null")), dict):
                 raise ValueError("Joint design requires a configuration object per row")
@@ -473,6 +486,10 @@ def runtime(options):
             .split(",")[0]
         )
     if options["dada2"]:
+        if not shutil.which("Rscript"):
+            raise ValueError(
+                "DADA2 requires Rscript on PATH. Install Bioconductor dada2 or select --vsearch only."
+            )
         proc = subprocess.run(
             [
                 "Rscript",
@@ -659,7 +676,7 @@ def sensitivity(
     container_digest=None,
     database_release=None,
     expected=None,
-    reads_per_sample=5000,
+    reads_per_sample=None,
     max_mismatch_rate=0.1,
     export_run=None,
     case=None,
@@ -670,7 +687,12 @@ def sensitivity(
     max_pipelines=360,
     finding_draws=None,
     matched_runs=20,
+    workflows=False,
+    amplicon_length=None,
+    plan_only=False,
 ):
+    limit = reads_per_sample
+    reads_per_sample = 5000 if limit is None else limit
     opts = dict(
         joint=joint,
         max_pipelines=max_pipelines,
@@ -731,6 +753,50 @@ def sensitivity(
     source = {"inputs": folder} if folder else {}
     hashes = pipelines.inventory(source)
     precomputed = folder and (folder / "design.tsv").exists()
+    if precomputed:
+        workflows = workflows or "workflow" in next(
+            records(folder, "design.tsv", "run"), {}
+        )
+    if workflows:
+        from . import workflows as wf
+
+        if (
+            not precomputed
+            and not demo
+            and any(
+                (folder / name).is_file() for name in ("feature_map.tsv", "counts.tsv")
+            )
+        ):
+            raise ValueError("Supply design.tsv to compare imported workflow counts")
+        if (
+            demo
+            or steps
+            or limit is not None
+            or finding_draws
+            or assay != "amplicon"
+            or not 1 <= max_pipelines <= 4096
+        ):
+            raise ValueError(
+                "Workflow mode uses complete amplicon grids and full libraries. Omit pilot, subsampling and refit flags."
+            )
+        if precomputed and (plan_only or amplicon_length):
+            raise ValueError(
+                "Plan and overlap options apply only to workflow FASTQ inputs"
+            )
+        if not precomputed and not (vsearch or dada2):
+            vsearch = dada2 = True
+        joint = True
+        opts.update(
+            workflows=True,
+            joint=True,
+            plan_only=plan_only,
+            amplicon_length=amplicon_length,
+            vsearch=vsearch,
+            dada2=dada2,
+            reads_per_sample=None,
+        )
+    elif amplicon_length or plan_only:
+        raise ValueError("Use --workflows with --amplicon-length or --plan-only")
     if precomputed and (steps or vsearch or dada2):
         raise ValueError("Use the supplied design without FASTQ options")
     if not precomputed and assay != "amplicon":
@@ -744,6 +810,32 @@ def sensitivity(
         raise ValueError(
             "--finding-draws requires --joint, a case/control contrast and 20–10000 refits"
         )
+    inventory = []
+    extra_tables = {}
+    if workflows and not precomputed:
+        libs, design, levels, quality = wf.plan(folder, opts, inventory)
+        from .joint import normalize
+
+        normalize(design, folder)
+        extra_tables.update(workflow_levels=levels, quality_bins=quality)
+        if plan_only:
+            with tools.workdir(output) as root:
+                return reports.save(
+                    root,
+                    "workflow-plan",
+                    "Review this grid before running",
+                    dict(runs=len(design), libraries=len(libs)),
+                    dict(
+                        design=design,
+                        workflows=levels,
+                        quality_bins=quality,
+                        sampling=inventory,
+                    ),
+                    [
+                        "No pipeline was executed. Review quality and overlap. Copy workflows.tsv to the input directory to freeze the levels."
+                    ],
+                    opts,
+                )
     env = runtime(opts)
     if joint:
         try:
@@ -757,13 +849,32 @@ def sensitivity(
         from . import aldex
 
         env["aldex"] = aldex.runtime()
-    inventory = []
     if expected and (env != expected["environment"] or hashes != expected["inputs"]):
         raise ValueError("Runtime or inputs changed since the original experiment")
     with tools.workdir(output) as root:
         traces = {} if joint else None
         if precomputed:
             design, matrices, tracking, mappings, errors = imported(folder, joint)
+            if workflows:
+                if not (folder / "counts.tsv").is_file():
+                    raise ValueError("Supply counts.tsv for workflow imports")
+                if any(
+                    not r.get("workflow") or not r.get("reason", "").strip()
+                    for r in design
+                ):
+                    raise ValueError(
+                        "Workflow imports require workflow and reason for each run"
+                    )
+                shutil.copyfile(folder / "counts.tsv", root / "native_counts.tsv")
+            truth = {}
+        elif workflows:
+            tables.write_rows(root / "planned.tsv", design)
+            tables.write_rows(root / "workflows.tsv", levels)
+            matrices, tracking, mappings, errors = wf.execute(
+                libs, design, opts, inventory
+            )
+            if matrices:
+                tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
             truth = {}
         else:
             design, matrices, tracking, mappings, errors, truth = pilot(
@@ -779,11 +890,18 @@ def sensitivity(
             if not (folder / "counts.tsv").is_file():
                 align = {r["dataset"] for r in design}
             elif not (folder / "feature_map.tsv").is_file():
-                core=[r for r in design if r["role"]!="matched"]
-                core_ids={r["run"] for r in core}
-                align=sequence_datasets(core,{k:v for k,v in mappings.items() if k[0] in core_ids})
-                if len(core)<len(design) and sequence_datasets(design,mappings)-align:
-                    raise ValueError("Extra runs introduced different DNA lengths. Supply feature_map.tsv to preserve estimation coordinates.")
+                core = [r for r in design if r["role"] not in ("matched", "stress")]
+                core_ids = {r["run"] for r in core}
+                align = sequence_datasets(
+                    core, {k: v for k, v in mappings.items() if k[0] in core_ids}
+                )
+                if (
+                    len(core) < len(design)
+                    and sequence_datasets(design, mappings) - align
+                ):
+                    raise ValueError(
+                        "Extra runs introduced different DNA lengths. Supply feature_map.tsv to preserve estimation coordinates."
+                    )
                 if any(dataset in align for dataset, sample in truth):
                     raise ValueError(
                         "Supply feature_map.tsv to put variable-length sequences and truth.tsv on the same coordinates"
@@ -886,6 +1004,7 @@ def sensitivity(
             truth_comparison=accuracy,
             **result,
         )
+        sections.update(extra_tables)
         if case:
             from . import stability
 
@@ -915,9 +1034,14 @@ def sensitivity(
                         fragments,
                     )
 
-            extra, joint_warnings = analyze(
-                folder, design, matrices, blocks, opts, sections, depth_only, traces
-            )
+            if workflows:
+                extra, joint_warnings = wf.compare(
+                    folder, design, matrices, blocks, opts, sections, depth_only
+                )
+            else:
+                extra, joint_warnings = analyze(
+                    folder, design, matrices, blocks, opts, sections, depth_only, traces
+                )
             sections.update(extra)
         if export_run:
             export_matrix(root, export_run, matrices)
