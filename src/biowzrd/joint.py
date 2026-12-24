@@ -1135,37 +1135,97 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only, traces
     return dict(out), warnings
 
 
+def report_profiles(sections):
+    """Keep an index of priority features and bound the per-pipeline detail."""
+    profiles = sections.get("taxon_profiles", [])
+    stats = defaultdict(dict)
+    hits = Counter()
+    for r in profiles:
+        d, f, n = r["dataset"], r["feature"], r["reads"]
+        # Min, max, detected, significant, group-zero, total pipelines.
+        v = stats[d].setdefault(f, [n, n, 0, 0, 0, 0])
+        v[0], v[1] = min(n, v[0]), max(n, v[1])
+        v[2] += n > 0
+        v[3] += r["state"] == "significant"
+        v[4] += bool(r["zero_group"])
+        v[5] += 1
+        if r["state"] == "significant":
+            hits[d, r["run"]] += 1
+
+    lookup = {}
+    for d, features in stats.items():
+
+        def change(f):
+            v = features[f]
+            return (v[0] - v[1], f)
+
+        priority = {f for f, v in features.items() if v[3] or v[4]}
+        priority.update(sorted(features, key=change)[:50])
+        ordered = sorted(
+            priority,
+            key=lambda f: (-features[f][3], -features[f][4], change(f)),
+        )
+        budget = 24000
+        lookup[d] = {}
+        for f in ordered:
+            v = features[f]
+            full = v[5] <= budget
+            lookup[d][f] = [[] if full else None, [], v, Counter(), False]
+            if full:
+                budget -= v[5]
+    for r in profiles:
+        entry = lookup[r["dataset"]].get(r["feature"])
+        if entry and entry[0] is not None:
+            entry[0].append(
+                [
+                    r[k]
+                    for k in ("run", "reads", "state", "zero_group", "log2_effect", "q")
+                ]
+            )
+
+    # Bound route examples separately. Record complete totals before truncation.
+    limits = {
+        d: min(300, 10000 // max(1, sum(v[0] is not None for v in items.values())))
+        for d, items in lookup.items()
+    }
+    for r in sections.get("read_fates", []):
+        entry = lookup.get(r["dataset"], {}).get(r["feature"])
+        if entry is None or entry[0] is None:
+            continue
+        entry[3][r["fate"]] += r["reads"]
+        if len(entry[1]) < limits[r["dataset"]]:
+            entry[1].append(
+                [
+                    r[k]
+                    for k in (
+                        "step",
+                        "option_a",
+                        "option_b",
+                        "sample",
+                        "fate",
+                        "destination",
+                        "reads",
+                    )
+                ]
+            )
+        else:
+            entry[4] = True
+
+    tested = [
+        dict(dataset=r["dataset"], run=r["run"], hits=hits[r["dataset"], r["run"]])
+        for r in sections.get("conclusion_runs", [])
+        if r["role"] == "choice" and r["status"] == "tested"
+    ]
+    return {d: list(features.items()) for d, features in lookup.items()}, tested
+
+
 def report(root, summary, opts, sections):
     from . import reports
 
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
     summary["matched_runs"] = sum(r["role"] == "matched" for r in sections["design"])
     detail = {"datasets": sorted({r["dataset"] for r in sections["design"]})}
-    # Store each feature name once, including features beyond table previews.
-    lookup = defaultdict(dict)
-    for r in sections.get("taxon_profiles", []):
-        panel = lookup[r["dataset"]].setdefault(r["feature"], [[], []])
-        panel[0].append(
-            [r[k] for k in ("run", "reads", "state", "zero_group", "log2_effect", "q")]
-        )
-    for r in sections.get("read_fates", []):
-        if r["feature"] not in lookup[r["dataset"]]:
-            continue
-        lookup[r["dataset"]][r["feature"]][1].append(
-            [
-                r[k]
-                for k in (
-                    "step",
-                    "option_a",
-                    "option_b",
-                    "sample",
-                    "fate",
-                    "destination",
-                    "reads",
-                )
-            ]
-        )
-    detail["taxa"] = {d: list(features.items()) for d, features in lookup.items()}
+    detail["taxa"], detail["finding_counts"] = report_profiles(sections)
     previews = []
     for name, rows in sections.items():
         if not isinstance(rows, list) or not rows:
@@ -1216,7 +1276,7 @@ def report(root, summary, opts, sections):
             detail[name] = [
                 r
                 for items in data.values()
-                for r in (sorted(items, key=lambda x: -x[key]) if key else items)[:2000]
+                for r in (sorted(items, key=lambda x: -x[key]) if key else items)[:100]
             ]
     return reports.save(
         root,

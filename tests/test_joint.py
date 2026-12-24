@@ -569,3 +569,149 @@ def test_finding_panel_ignores_matched_and_split_discoveries():
         r["feature"] for r in out["feature_findings"] if r["outcome"] == "findings"
     } == {"f"}
     assert sum(r["share_pct"] for r in out["shares_findings"]) == pytest.approx(100)
+
+
+def test_report_bounds_profiles_and_preserves_all_flags():
+    profiles = [
+        dict(
+            dataset="D",
+            feature=str(i),
+            run=str(j),
+            reads=i if j else 0,
+            state="significant" if i == 1 and not j else "detected",
+            zero_group="A" if 2 <= i <= 80 and j else "",
+            log2_effect="",
+            q="",
+        )
+        for i in range(150)
+        for j in range(360)
+    ]
+    runs = [
+        dict(dataset="D", run=str(j), role=role, status=status)
+        for j, (role, status) in enumerate(
+            [
+                ("choice", "tested"),
+                ("choice", "tested"),
+                ("choice", "skipped"),
+                ("matched", "tested"),
+            ]
+        )
+    ]
+    route = dict(
+        dataset="D",
+        feature="1",
+        step="filter",
+        option_a="A",
+        option_b="B",
+        sample="s",
+        fate="removed",
+        destination="Lost",
+        reads=2,
+    )
+    taxa, counts = joint.report_profiles(
+        dict(taxon_profiles=profiles, conclusion_runs=runs, read_fates=[route] * 400)
+    )
+    index = dict(taxa["D"])
+    assert set(index) == {str(i) for i in [*range(1, 81), *range(100, 150)]}
+    assert sum(len(v[0] or []) for v in index.values()) <= 24000
+    assert len(index["1"][0]) == 360
+    assert index["1"][3]["removed"] == 800 and index["1"][4]
+    assert len(index["1"][1]) <= 300
+    assert index["100"][0] is None and index["100"][2][:3] == [0, 100, 359]
+    assert [r["hits"] for r in counts] == [1, 0]
+    assert len(profiles) == 54000
+
+
+def test_joint_summary_in_chrome(tmp_path):
+    import shutil
+    import subprocess
+
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        pytest.skip("Chrome or Chromium required for browser regression")
+    base = dict(
+        dataset="D",
+        step="filtering",
+        component="method",
+        variance=3,
+        share_pct=75,
+        sensitivity_low="",
+        raw_share_pct=75,
+        composition_moved_pct=23,
+        bootstrap_valid=0,
+        bootstrap_attempted=0,
+    )
+    options = [
+        dict(
+            dataset="D",
+            step="filtering",
+            method=k,
+            setting="1",
+            run=k,
+            kept_pct=v,
+            pipelines=1,
+        )
+        for k, v in [("A", 85), ("B", 51)]
+    ]
+    plot = dict(
+        datasets=["D"],
+        grid=[dict(dataset="D", pipelines=2, samples=6)],
+        option_metrics=options,
+        pipeline_options=options,
+        finding_counts=[
+            dict(dataset="D", run=k, hits=n) for k, n in [("A", 4), ("B", 0)]
+        ],
+        joint_summary=[],
+    )
+    for m in ["counts", "composition", "findings"]:
+        plot["joint_summary"].append(
+            dict(dataset="D", outcome=m, top_step="filtering", total=4, noise=0)
+        )
+        plot["shares_" + m] = [
+            dict(
+                base, step="combined", component="combination", share_pct=25, variance=1
+            ),
+            base,
+        ]
+    html = tmp_path / "report.html"
+    reports.studio(
+        html,
+        dict(kind="joint", summary=dict(failed=0, warnings=[]), notes=[], settings={}),
+        plot,
+    )
+    probe = tmp_path / "check.html"
+    probe.write_text(
+        html.read_text().replace(
+            "</script>",
+            """
+    const check=[];
+    for(const m of ["counts","composition","findings"]){
+      $("metric").value=m;render(false);
+      check.push($("evidence").textContent)
+    }
+    check.push($("overview").querySelectorAll("th").length,$("overview").querySelector("td").textContent,$("details").open);
+    document.body.textContent=JSON.stringify(check);
+    </script>""",
+        )
+    )
+    dom = subprocess.run(
+        [
+            chrome,
+            "--headless",
+            "--disable-gpu",
+            "--disable-background-networking",
+            f"--user-data-dir={tmp_path / 'profile'}",
+            "--dump-dom",
+            probe.as_uri(),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=45,
+    ).stdout.decode()
+    counts, composition, findings, columns, first, opened = json.loads(
+        dom.split("<body>")[1].split("</body>")[0]
+    )
+    assert "85.0%" in counts and "51.0%" in counts
+    assert "23.0% of relative abundance" in composition and "kept" not in composition
+    assert "significant taxa" in findings and "(4)" in findings and "(0)" in findings
+    assert (columns, first, opened) == (4, "Filtering", False)

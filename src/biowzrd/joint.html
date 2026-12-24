@@ -5,19 +5,35 @@
 *{box-sizing:border-box}body{background:#f3f6f7;color:#183448;font:16px/1.48 system-ui,sans-serif;margin:0}header{background:#112e40;color:white;padding:17px 5%;font-weight:700}main{width:min(1140px,94%);margin:24px auto 70px}section,details{background:white;border:1px solid #d7e0e4;border-radius:13px;padding:20px;margin:14px 0}h1{font-size:clamp(22px,3vw,32px);line-height:1.24;margin:0 0 16px;max-width:990px}h2,summary{font-size:19px;font-weight:700;margin:0}summary{cursor:pointer}label{display:inline-grid;margin:6px 18px 6px 0;gap:5px;font-size:13px;font-weight:650}select{padding:9px;border:1px solid #a4b6c0;border-radius:7px;background:#fff;color:inherit;font:16px system-ui;max-width:80vw}
 .small,small{color:#496474;font-size:14px}.warn{color:#79431c;background:#fff4df;border-radius:8px;padding:12px}.wrap{overflow:auto;max-height:440px;margin-top:12px}table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:9px 10px;text-align:left;border-bottom:1px solid #e0e9ee;white-space:nowrap}th{background:#edf3f6;position:sticky;top:0}tr:hover{background:#f4faf9}.track{display:flex;height:16px;border-radius:5px;overflow:hidden;background:#edf3f6;min-width:130px}.track i{background:#087b70}.parameter i{background:#526eaa}.combination i{background:#b86730}.kicker{font-weight:700;color:#006e67;font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 8px}p{margin:9px 0}a{color:#006e67}details p{max-width:900px}li{margin:8px 0}h1,p,li,code{overflow-wrap:anywhere}
 input{padding:9px;border:1px solid #a4b6c0;border-radius:7px;font-size:16px;max-width:75vw}h3{font-size:16px;margin:18px 0 5px;overflow-wrap:anywhere}#explorer{border-top:4px solid #087b70}#profile a{font-size:14px}#feature{max-width:min(550px,75vw)}#profile .wrap{max-height:310px}#profile td:last-child{max-width:390px;white-space:normal;overflow-wrap:anywhere}
+main{max-width:1020px;margin:16px auto 42px}section,details{margin:10px 0;padding:16px 20px}
+.controls{display:flex;flex-wrap:wrap;gap:8px 16px;margin-bottom:14px}.controls label{margin:0}
+#evidence{font-size:18px;color:#075f58;font-weight:600}#action{margin:4px 0}#scope{margin:8px 0 0}
+h1{margin:0}#overview{margin:0;max-height:none}#overview .track{min-width:65px;flex:1;height:10px}
+#overview td,#overview th{white-space:normal;overflow-wrap:anywhere;padding:7px 10px}
+#overview td:nth-child(3){width:31%;font-weight:650}.share{display:flex;align-items:center;gap:10px}.share span{min-width:54px;text-align:right}
+#details>summary{color:#00665f}#details[open]>summary{margin-bottom:14px}#checks{font-weight:400;margin-left:8px}
+#selection{margin-bottom:0}#explorer label{vertical-align:top}#feature{max-width:min(440px,74vw)}
+@media(max-width:650px){section,details{padding:12px}.intro select{max-width:77vw}#overview .track{display:none}#overview td:nth-child(3){width:auto}#overview :is(td,th){padding:6px 3px;font-size:12px}.share span{text-align:left;min-width:0}#overview td:last-child{width:32%}#evidence{font-size:16px}#details>section,#details>details{padding:9px}}
 </style>
 <header id="head"></header>
 <main>
-<section><p class="kicker">Joint preprocessing comparison</p><h1 id="lead"></h1>
-<label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label>
-<p id="scope" class="small"></p><div id="warnings"></div></section>
-<section><h2>What accounts for the variation?</h2><p class="small">Shares divide the observed spread. Split noise is shown separately in percentage points of that same total. Matched comparisons show mean assigned reads per sample, the percentage of input fragments assigned to different features in both runs, the percentage of relative abundance redistributed and the number of features gained or lost. A dash means unavailable.</p>
-<div id="partition" class="wrap"></div><p id="note" class="small"></p></section>
-<section id="explorer"><h2>Follow a taxon or feature</h2><p class="small">Explore every estimation pipeline. Features may be shared sequence IDs or taxonomic labels.</p>
-<label>Search<input id="search" type="search" placeholder="Type a name or sequence ID"></label>
-<label>Feature<select id="feature"></select></label><div id="profile"></div></section>
+<section class="intro">
+<div class="controls"><label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label></div>
+<h1 id="lead"></h1><p id="evidence"></p><p id="action"></p>
+<p id="scope" class="small"></p></section>
+<section class="overview"><div id="overview" class="wrap"></div></section>
+<section id="explorer"><h2>Follow a taxon or feature</h2>
+<label>Search<input id="search" type="search" placeholder="Name or sequence ID"></label>
+<label>Feature<select id="feature"></select></label>
+<p id="selection" class="small"></p><div id="profile"></div></section>
+<details id="details"><summary>Details <span class="small" id="checks"></span></summary>
+<div id="warnings"></div>
+<h2>What accounts for the variation?</h2>
+<p class="small">Shares divide the observed spread. Split noise is shown in percentage points of that total. Option averages describe estimation pipelines. The overview compares the most separated option averages within each source. Findings count significant features per tested pipeline. Matched comparisons measure the fraction of relative abundance redistributed and the number of features gained or lost per sample. Effect sizes show the root mean square contribution per common feature. A dash means no comparable measurement.</p>
+<div id="partition" class="wrap"></div><p id="note" class="small"></p>
 <section id="detection"><h2>How many features were detected?</h2><p class="small">Mean per sample, across pipelines with the listed option. Bars divide the same feature set into detected features and zeros.</p><div class="wrap" id="detChart"></div></section>
 <div id="panels"></div><details><summary>Methods and limits</summary><ul id="notes"></ul></details>
+</details>
 </main>
 <script>
 const report=/*REPORT*/null, p=report.plot,$=id=>document.getElementById(id);
@@ -25,7 +41,7 @@ const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.
 const nice=x=>String(x).replaceAll("_"," ").replace(/^./,s=>s.toUpperCase());
 const decimal=x=>x===""||x==null?"—":typeof x==="number"?x.toLocaleString("en-US",{maximumSignificantDigits:4}):String(x);
 const pct=x=>x===""?"—":x.toFixed(1)+"%";
-const outcomes={counts:"Feature counts",composition:"Relative abundance",depth:"Assigned reads",richness:"Detected features",zeros:"Number of zeros",detection:"Which features were detected",effects:"ALDEx3 log₂ effects",findings:"ALDEx3 finding states"};
+const outcomes={counts:"Feature counts",composition:"Relative abundance",depth:"Assigned reads",richness:"Detected features",zeros:"Number of zeros",detection:"Feature detection",effects:"ALDEx3 log₂ effects",findings:"ALDEx3 findings"};
 function table(node,columns,rows){
  const t=el("table"),h=t.createTHead().insertRow();for(const c of columns)h.append(el("th",c));
  const body=t.createTBody();
@@ -55,19 +71,25 @@ function taxonPage(d,pick){
    byRun.get(r.run).push(r);
  }
  const route=new URLSearchParams(location.hash.slice(1));
- const preferred=route.get("dataset")===d?route.get("taxon"):list.value;
- const sorted=[...entries].sort((a,b)=>score(b)-score(a)||a[0].localeCompare(b[0]));
- function score([name,[runs]]){return runs.some(r=>r[2]==="significant")*4+runs.some(r=>r[3])*2+runs.some(r=>!r[1])}
+ const preferred=route.get("dataset")===d?route.get("taxon"):"";
+ const sorted=[...entries];
+ const total=pick("grid")[0].features;
+ $("selection").textContent=(entries.size===total?"All "+total.toLocaleString()+" features are searchable.":"Showing "+entries.size.toLocaleString()+" of "+total.toLocaleString()+" features. Includes significant features, group-zero flags and up to 50 with the largest count ranges.")+" Full results in taxon_profiles.tsv.";
  function display(){
    const f=list.value;
    $("profile").replaceChildren();
-   if(!entries.has(f)){$("profile").append(el("p","No matching feature."));return}
-   const [runs,paths]=entries.get(f), found=runs.filter(r=>r[1]>0).length;
+   if(!f&&!search.value)return;
+   if(!entries.has(f)){$("profile").append(el("p","No match in this preview. Search taxon_profiles.tsv for all features."));return}
+   const [runs,paths,[lo,hi,found,hits,flagged,total],totals,truncated]=entries.get(f);
    const route=new URLSearchParams({dataset:d,taxon:f});
    const link=el("a","Link to this feature");link.href="#"+route;
-   const hits=runs.filter(r=>r[2]==="significant"), flags=hits.filter(r=>r[3]);
    const box=$("profile");
-   box.append(el("h3",f),link,el("p","Detected in "+found+" of "+runs.length+" pipelines."+(report.settings.case?" Significant in "+hits.length+".":"")));
+   box.append(el("h3",f),link,el("p","Detected in "+found+" of "+total+" pipelines. Counts ranged from "+decimal(lo)+" to "+decimal(hi)+"."+(report.settings.case?" Significant in "+hits+".":"")));
+   if(!runs){
+     box.append(el("p","Group-zero flags in "+flagged+" pipelines. See taxon_profiles.tsv and read_fates.tsv for the full record."));
+     return
+   }
+   const flags=runs.filter(r=>r[2]==="significant"&&r[3]);
    const missing=runs.filter(r=>r[3]);
    if(missing.length){
      const n=el("p","All samples in a group have zero counts in "+missing.length+" pipelines and at least 10 reads in total in that same group in another estimation pipeline. "+(flags.length?flags.length+" significant results have this warning. Check their effect sizes.":"Check the group labels below."));
@@ -86,29 +108,88 @@ function taxonPage(d,pick){
    }
    show("Detection by option",["Step","Option","Detected","Pipelines","Significant"],[...levels.values()].sort((a,b)=>a[2]/a[3]-b[2]/b[3]).map(r=>report.settings.case?r:[...r.slice(0,-1),"—"]));
    if(paths.length){
-     const totals=new Map();
-     for(const r of paths)totals.set(r[4],(totals.get(r[4])||0)+r[6]);
-     box.append(el("p","Where counts went in matched sample comparisons — "+[...totals].map(([k,v])=>k+" "+v.toLocaleString()).join(", ")+". Fragments may contribute in more than one comparison."));
+     box.append(el("p","Where counts went in matched sample comparisons — "+Object.entries(totals).map(([k,v])=>k+" "+v.toLocaleString()).join(", ")+". Fragments may contribute in more than one comparison."));
      show("Which change produced a zero?",["Step","Present in","Zero in","Sample","Read fate","Destination","Reads"],paths.slice().sort((a,b)=>b[6]-a[6]).slice(0,300));
-     if(paths.length>300)box.append(el("small","Showing the largest 300 rows. See read_fates.tsv for all routes."));
+     if(truncated)box.append(el("small","Showing "+paths.length+" example rows. See read_fates.tsv for all routes."));
    }else box.append(el("p","No matched positive-to-zero comparisons between nonempty libraries for this feature."));
    show("Every estimation pipeline",["Run","Reads","State","Zero group","Log₂ effect","BH adjusted p","Settings"],runs.map(r=>[...r,(byRun.get(r[0])||[]).map(o=>o.step+" = "+o.method+" "+o.setting).join(" · ")]));
  }
  function filter(){
     const query=search.value.toLowerCase(),prev=list.value;
-    list.replaceChildren(...sorted.filter(([f])=>f.toLowerCase().includes(query)).map(([f])=>new Option(f,f)));
-    if([...list.options].some(o=>o.value===prev))list.value=prev;
+    list.replaceChildren(new Option("Choose a feature…",""),...sorted.filter(([f])=>f.toLowerCase().includes(query)).map(([f])=>new Option(f,f)));
+    if(prev && entries.has(prev)&&prev.toLowerCase().includes(query))list.value=prev;
+    else if(query && list.options.length>1)list.selectedIndex=1;
     display();
  }
- search.value="";filter();
- if(entries.has(preferred)){list.value=preferred;display()}
+ search.value="";list.value="";filter();
+ if(preferred){list.value=preferred;if(entries.has(preferred))display();else $("profile").append(el("p","Feature outside this preview. See taxon_profiles.tsv."))}
  search.oninput=filter;
  list.onchange=()=>{display();location.hash=new URLSearchParams({dataset:d,taxon:list.value}).toString()};
 }
 function openFeature(){
  const route=new URLSearchParams(location.hash.slice(1));
- if(!route.has("taxon")||!p.datasets.includes(route.get("dataset")))return;
+ if(!route.get("taxon")||!p.datasets.includes(route.get("dataset")))return;
  $("dataset").value=route.get("dataset");render(true);$("explorer").scrollIntoView()
+}
+function findingMeans(pick){
+ const counts=new Map(pick("finding_counts").map(r=>[r.run,r.hits])), means=new Map();
+ if(!counts.size)return [];
+ for(const {step,method,setting,run} of pick("pipeline_options")){
+   if(!counts.has(run))continue;
+   const key=JSON.stringify([step,method,setting]);
+   const v=means.get(key)||{step,method,setting,tested:0,significant_per_pipeline:0};
+   v.tested++;v.significant_per_pipeline+=counts.get(run);means.set(key,v)
+ }
+ return [...means.values()].map(v=>({...v,significant_per_pipeline:v.significant_per_pipeline/v.tested}))
+}
+function describe(row,m,pick,findingOptions){
+ const blank={size:"—",sentence:""};
+ if(row.component==="combination")return blank;
+ if(m==="composition"||m==="detection"){
+   const relative=m==="composition", v=relative?row.composition_moved_pct:row.detections_changed;
+   if(v===""||v==null)return {...blank,sentence:"No matched comparison was available for this change."};
+   const size=relative?pct(v)+" redistributed":decimal(v)+" features gained or lost";
+   return {size,sentence:relative?"On average, "+pct(v)+" of relative abundance moved between features in matched comparisons.":"Matched comparisons gained or lost "+decimal(v)+" features per sample on average."}
+ }
+ if(m==="effects"){
+   const n=pick("finding_coverage")[0]?.common_features;
+   if(!n)return blank;
+   const size=decimal(Math.sqrt(row.variance/n))+" log₂ units";
+   return {size,sentence:"The root mean square contribution was "+size+" per common feature."}
+ }
+ const methods=row.component==="method", pool=new Map();
+ function add(r,value,n){
+   const id=JSON.stringify([r.method,methods?null:r.setting]);
+   const option=pool.get(id)||{name:methods?r.method:r.method+" "+r.setting,method:r.method,sum:0,n:0};
+   option.sum+=value*n;option.n+=n;pool.set(id,option)
+ }
+ let unit, suffix;
+ if(m==="findings"){
+   for(const r of findingOptions)if(r.step===row.step)add(r,r.significant_per_pipeline,r.tested);
+   unit="significant taxa";suffix=" per tested pipeline";
+ }else{
+   const options=pick("option_metrics").filter(r=>r.step===row.step);
+   const field=m==="richness"?"detected":m==="zeros"?"zeros":m==="counts"&&options.every(r=>r.kept_pct!=="")?"kept_pct":"assigned";
+   unit={detected:"detected features",zeros:"zeros",kept_pct:"of reads kept",assigned:"assigned reads"}[field];
+   suffix=field==="kept_pct"?"":" per sample";
+   for(const r of options)if(r[field]!=="" && r[field]!=null)add(r,r[field],r.pipelines)
+ }
+ let pair=[],gap=-1;
+ for(const a of pool.values())for(const b of pool.values()){
+   if(a===b||(!methods&&a.method!==b.method))continue;
+   const delta=a.sum/a.n-b.sum/b.n;
+   if(delta>gap){gap=delta;pair=[a,b]}
+ }
+ if(!pair.length)return blank;
+ const [a,b]=pair, kept=unit==="of reads kept";
+ const fmt=o=>kept?pct(o.sum/o.n):decimal(o.sum/o.n);
+ const size=fmt(a)+" vs "+fmt(b)+" "+(kept?"retained":unit);
+ const sentence=kept?nice(a.name)+" kept "+fmt(a)+" of input reads and "+nice(b.name)+" kept "+fmt(b)+".":"Mean "+unit+suffix+" — "+nice(a.name)+" ("+fmt(a)+") and "+nice(b.name)+" ("+fmt(b)+").";
+ return {size,sentence}
+}
+function bar(row){
+ const track=el("div");track.className="track "+row.component;const fill=el("i");
+ fill.style.width=(row.share_pct||0)+"%";track.append(fill);return track
 }
 function render(reset){
  const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
@@ -131,55 +212,40 @@ function render(reset){
    const sum=k=>p.sampling.reduce((a,r)=>a+r[k],0);
    $("scope").textContent+=" · "+sum("analyzed").toLocaleString()+" of "+sum("available").toLocaleString()+" fragments analyzed";
  }
- const step=meta?.top_step, overall=rows.slice().sort((a,b)=>b.variance-a.variance)[0];
+ const step=meta?.top_step;
  const pairs=pick("interactions").filter(r=>r.outcome===m).sort((a,b)=>b.rms_difference_of_differences-a.rms_difference_of_differences);
  const metrics=pick("option_metrics");
- let text="No identifiable split for this dataset. Check coverage and failed runs.";
+ const ranked=rows.slice().sort((a,b)=>b.variance-a.variance);
+ const overall=ranked[0];
+ const findingOptions=findingMeans(pick);
+ const evidence=new Map(ranked.map(r=>[r,describe(r,m,pick,findingOptions)]));
+ let text="No identifiable split for this dataset.", detail="", action="Check coverage and failed runs in Details.";
  if(meta){
-   const label=outcomes[m].toLowerCase();
-   const top=rows.filter(r=>r.step===step).reduce((a,r)=>a+r.variance,0);
-   if(!meta.total)text="The tested pipelines produced identical "+label+".";
-   else if(!step||overall.component==="combination" && overall.variance>top){
-     text=overall.component==="combination"?"For "+label+", the unexplained remainder exceeds every individual step. ":"No single step leads for "+label+". ";
-     text+=pairs.length && pairs[0].rms_difference_of_differences>1e-9?"Check "+nice(pairs[0].step_a)+" × "+nice(pairs[0].step_b)+" together first.":grid.pipelines<grid.observed_product?"Check coverage of the estimation grid before choosing a setting.":"Review combinations of settings before choosing one.";
+   const label=outcomes[m].replace(/^[A-Z](?=[a-z])/,s=>s.toLowerCase()), main=ranked.filter(r=>r.step===step);
+   const top=main.reduce((a,r)=>a+r.variance,0);
+   if(!meta.total){text="The tested pipelines produced identical results for "+label+".";action=""}
+   else if(!step||!main.length||overall.component==="combination" && overall.variance>top){
+     text=overall.component==="combination"?"For "+label+", the unexplained remainder exceeds every individual step.":"No single step leads for "+label+".";
+     action=pairs.length && pairs[0].rms_difference_of_differences>1e-9?"Check "+nice(pairs[0].step_a)+" × "+nice(pairs[0].step_b)+" together first.":grid.pipelines<grid.observed_product?"Check coverage of the estimation grid before choosing a setting.":"Review combinations of settings before choosing one.";
    }else{
-     const choices=metrics.filter(r=>r.step===step), byMethod=new Map();
-     const methodLeads=rows.some(r=>r.step===step&&r.component==="method"&&r.variance>top/2);
-     for(const r of choices){
-       const name=methodLeads?r.method:r.method+" "+r.setting;
-       const v=byMethod.get(name)||{name,method:r.method,n:0,kept:0,detected:0,assigned:0};
-       v.n+=r.pipelines;v.kept+=r.kept_pct*r.pipelines;v.detected+=r.detected*r.pipelines;v.assigned+=r.assigned*r.pipelines;byMethod.set(name,v)
-     }
-     let measure=["detection","richness","zeros"].includes(m)?"detected":choices.every(r=>r.kept_pct!=="")?"kept":"assigned";
-     const pool=[...byMethod.values()];
-     function comparison(field){
-       const sorted=pool.slice().sort((a,b)=>b[field]/b.n-a[field]/a.n);
-       let best=[],gap=-1;
-       for(const a of sorted)for(const b of sorted){
-         if(a===b||(!methodLeads && a.method!==b.method))continue;
-         const change=a[field]/a.n-b[field]/b.n;
-         if(change>gap){gap=change;best=[a,b]}
-       }
-       return [best,gap]
-     }
-     let [ordered,gap]=comparison(measure);
-     if(measure!=="detected" && gap<0.1){
-       const [alt,delta]=comparison("detected");
-       if(delta>0.1){ordered=alt;measure="detected"}
-     }
-     const compare=o=>nice(o.name)+" "+(measure==="kept"?"keeps "+pct(o.kept/o.n)+" of input reads":measure==="detected"?"detects "+decimal(o.detected/o.n)+" features per sample":"keeps "+decimal(o.assigned/o.n)+" assigned counts per sample");
-     text=nice(step)+(methodLeads?" method":" setting")+" leads for "+label+". ";
-     if(ordered.length>1)text+=compare(ordered[0])+". "+compare(ordered.at(-1))+". ";
-     text+=meta.changed?"The ranking depends on the options. Recheck the alternatives below.":meta.noise===""?"Check matched split controls before deciding.":meta.noise>=meta.total?"Spread is within the split reference. Check read retention.":"Choose one setting before comparing groups and report it.";
+     text=nice(step)+(main[0].component==="method"?" method":" setting")+" leads for "+label+".";
+     detail=evidence.get(main[0]).sentence;
+     action=meta.changed?"The ranking depends on the options. Review alternatives in Details.":meta.noise===""?"Check matched split controls before deciding.":meta.noise>=meta.total?"Variation is within the split reference. Review the controls in Details.":"Choose one setting before comparing groups and report it.";
    }
  }
- $("lead").textContent=text;
+ $("lead").textContent=text;$("evidence").textContent=detail;$("action").textContent=action;
+ $("checks").textContent=$("warnings").childElementCount?"Review warnings and supporting tables":"Supporting tables and methods";
+ $("overview").hidden=!ranked.length;
+ table($("overview"),["Step","Source","Share","Size of the change"],ranked.map(r=>{
+   const share=el("div");share.className="share";share.append(bar(r),el("span",pct(r.share_pct)));
+   return [r.component==="combination"?"Remainder":nice(r.step),r.component==="combination"?"Combined":nice(r.component),share,evidence.get(r).size]
+ }));
  table($("partition"),["Step","Source","Share","% total",rows[0]?.interval_scope==="biological units"?"Sample sensitivity":"Sensitivity to these pipelines","Noise (pp)","Reads kept","Reads moved","Composition moved","Detections changed","Raw share","Chance removed (pp)"], rows.map(r=>{
-   const bar=el("div");bar.className="track "+r.component;const fill=el("i");fill.style.width=(r.share_pct||0)+"%";bar.append(fill);
-   return [r.component==="combination"?"Remainder":nice(r.step),r.component==="combination"?"Combined":nice(r.component),bar,pct(r.share_pct),r.sensitivity_low===""?"—":pct(r.sensitivity_low)+" – "+pct(r.sensitivity_high),decimal(r.noise_pct_of_total),decimal(r.mean_reads_kept),pct(r.reads_moved_pct??""),pct(r.composition_moved_pct),decimal(r.detections_changed),pct(r.raw_share_pct),decimal(r.chance_removed_pp)]
+   return [r.component==="combination"?"Remainder":nice(r.step),r.component==="combination"?"Combined":nice(r.component),bar(r),pct(r.share_pct),r.sensitivity_low===""?"—":pct(r.sensitivity_low)+" – "+pct(r.sensitivity_high),decimal(r.noise_pct_of_total),decimal(r.mean_reads_kept),pct(r.reads_moved_pct??""),pct(r.composition_moved_pct),decimal(r.detections_changed),pct(r.raw_share_pct),decimal(r.chance_removed_pp)]
  }));
  $("note").textContent=meta?"Total variance "+decimal(meta.total)+" · "+rows[0].split_scale+" · "+rows[0].bootstrap_valid+" of "+rows[0].bootstrap_attempted+" usable bootstrap draws. "+(rows[0].sensitivity_low===""?"No range. Check replication, variation and usable draws.":rows[0].interval_scope==="biological units"?"This range shows how shares change when biological units are resampled.":"This range shows how shares change when biological units are resampled and observed pipelines are reweighted. It cannot establish coverage for untested combinations."):"";
  taxonPage(d,pick);
+ panel("How many taxa were significant under each option?","Mean number of significant taxa per tested estimation pipeline, including runs with zero discoveries. Counts can agree even when different taxa are significant. See pipeline_effects.tsv for individual tests.","pipeline_options",findingOptions,m==="findings");
  panel("Which pipelines were matched?","Each pair differs at exactly one step. Extra runs enter these comparisons only. Shares, option averages and feature profiles use the estimation sample.","matched_pairs",pick("matched_pairs"));
  panel("Which steps interact?","Ranked by the root mean square difference of differences across four matched pipelines. Values use the outcome’s units and can overlap across pairs. One rectangle is weak evidence.","interactions",pairs,pairs.length>0 && overall?.component==="combination");
  panel("Which results have a group of zeros?","The same group has at least 10 reads in total in another estimation pipeline. Check sensitivity before interpreting large effects. This flag alone cannot establish that a finding is false.","group_zeros",pick("group_zeros").sort((a,b)=>Number(b.state==="significant")-Number(a.state==="significant")),["effects","findings"].includes(m));
@@ -208,5 +274,5 @@ function render(reset){
  panel("Pipeline settings","Use run IDs to look up all settings in pipeline_options.tsv.","pipeline_options",pick("pipeline_options"));
  panel("ALDEx3 fits","Split runs are separate from the full pipeline comparisons.","conclusion_runs",pick("conclusion_runs"));
 }
-$("dataset").onchange=()=>render(true);$("metric").onchange=()=>render(false);render(true);if(location.hash)openFeature();window.onhashchange=()=>{if(new URLSearchParams(location.hash.slice(1)).get("taxon")!==$("feature").value)openFeature()};
+$("dataset").onchange=()=>{history.replaceState(null,"",location.href.split("#")[0]);render(true)};$("metric").onchange=()=>render(false);render(true);if(location.hash)openFeature();window.onhashchange=()=>{if(new URLSearchParams(location.hash.slice(1)).get("taxon")!==$("feature").value)openFeature()};
 </script></html>

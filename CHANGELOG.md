@@ -5,7 +5,8 @@
 * Draw a balanced random estimation grid before adding one-step comparison runs. Report sensitivity ranges without claiming full-grid coverage.
 * Limit finding shares to features significant in an estimation pipeline. Require at least 10 reads in the same group in a single alternative estimation pipeline for a group-zero flag.
 
-* Follow any detected feature across full pipelines. Keep nondetections in finding shares, flag group-wide zeros and explain traced read assignments.
+* Match headline evidence to the selected outcome. Show a four-column summary, a focused taxon search and one expandable Details section. Preserve complete feature profiles in TSV files.
+* Follow detected features across full pipelines. Keep nondetections in finding shares, flag group-wide zeros and explain traced read assignments.
 * Balance sampled grids, estimate chance allocation and include pipeline reweighting in partial-grid intervals. Show matched magnitudes and named pair interactions.
 
 * Compare full or seeded subsets of joint processing grids, including imported counts and local reference panels.
