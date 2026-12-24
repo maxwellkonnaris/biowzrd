@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* Compare full or seeded subsets of joint processing grids, including imported counts and local reference panels.
+* Partition final outcomes into method, parameter and combination shares with split controls, biological bootstrap intervals and leave-one-option-out checks.
+* Trace detection losses, group gaps, shifts from known truth and ALDEx3 changes to processing choices in an offline report.
+
 * Compare spread with each background’s own noise and display the number assessed, missing comparisons and low-depth flags.
 * Match variable-length imported DNA by dataset unless a feature map is supplied. Withhold feature rankings without a usable shared window.
 * Open the demo on Synthetic 2, move matching details into the input section and show a neutral status when no runs have problems.

@@ -10,6 +10,66 @@ biowzrd replay review -o repeat
 
 Open `review/report.html` offline. The first chart ranks final relative abundance. Click a bar to inspect the tested settings, background range and features. Switch to depth, number of features present or feature counts. Compare the intermediate and final views to see whether downstream processing attenuated a change. Inspect empty samples, missing controls and omissions before interpreting ranks. The [matrix benchmark](benchmark.md) still provides paired tests, detection and profile distances for named pipelines.
 
+## Compare combinations of steps
+
+Install this branch with `python -m pip install '.[analysis]'` in a virtual environment. In **Which step changed my counts?**, select **Demo** and **Joint** and set **Max pipelines** to 60. The equivalent commands are
+
+~~~sh
+biowzrd sensitivity --demo --joint --max-pipelines 60 -o grid
+biowzrd verify grid
+~~~
+
+Open `grid/report.html` offline. The example has two communities, six samples per community and two deliberately different reference panels. Switch the outcome from counts to **Detected features**, **Number of zeros** or **Which features were detected**. The last view can change even when the number of detections stays constant. The option chart shows average detections, zeros and assigned reads. The tables below it show matched losses, reference errors and whether omitting an option changes the leader.
+
+### Choose a grid
+
+~~~sh
+biowzrd sensitivity --inputs reads --joint --dada2 --steps trimming filtering denoising --max-pipelines 60 -o pilot
+biowzrd design --choices choices.tsv --joint --max-pipelines 360 -o plan
+biowzrd sensitivity --inputs completed-plan --joint -o review-grid
+~~~
+
+* Use `--joint` to vary the selected steps together. The existing mode compares one step at a time. The cap counts full pipelines per dataset and defaults to 360 (range 2–4096). With 360 combinations, the native experiment evaluates 360 full runs and 720 complementary half runs. Each input sample uses the same fragments and split across configurations. Caching can reuse upstream work. External tools, memory and time may limit practical grid size.
+* If the compatible product fits, every combination is included. Larger products are sampled uniformly without replacement with `--seed`. A new seed can change the ranking. Use `grid.tsv` for coverage and `pipeline_options.tsv` for the realized settings. The observed product counts combinations of observed levels before exclusions. A sparse draw can miss options or have no matched pairs. Raise the cap or narrow the grid in that case.
+* Supply `choices.tsv` in the FASTQ folder to define the levels. A step with one level stays fixed. Use `excludes` for incompatible IDs. When enabled, DADA2 and VSEARCH supply background denoisers and the joint denoising grid unless explicitly overridden. Without them, the native count threshold is labeled minimum count. DADA2 cannot use joined mates. Comparing DADA2 error-learning settings requires DADA2 inference.
+* For external pipelines, keep the planner's `design.tsv` and `choices.tsv` with the resulting `counts.tsv`. A plan marked `step=joint` is recognized automatically. Hand-built designs can use `--joint` and a JSON object in each configuration field, e.g. `{"trimming":["truncate",140],"denoising":["DADA2","pooled"]}`. Use identical keys across pipelines, unique configurations per role, and identical sample IDs in all full runs. Each half must match its full configuration. Include an explicit zero row for any sample with no counts. Omit unavailable controls rather than fabricating them. Import final counts with stable feature IDs or a feature map.
+
+### Read the shares
+
+For each biological sample, the target is variance over the observed full pipelines, summed over features for multivariate outcomes. Each pipeline has equal weight, so methods with more settings can receive more weight. Repeated samples within a block are averaged first, then independent blocks receive equal weight. The report partitions this observed variance for each outcome in `shares_*.tsv`.
+
+* **Method** compares method averages within a step. **Parameter** measures setting differences within those methods. The largest step is ranked by their sum. Unvaried components are omitted.
+* **Combination** is the remainder after fitting all additive effects. On a complete product it captures nonadditivity. On a subset the centered method indicators and within-method setting contrasts are symmetrically orthogonalized using the inverse square root of their Gram matrix on its nonzero eigenspace. This allocates overlap without ordering the steps. The resulting shares depend on coverage, and the remainder cannot isolate specific interactions. Rank-deficient grids receive no attribution. Saturated grids have no independent residual information.
+* With positive variation, shares add to 100% before rounding. An invariant outcome has no percentage split. Missing estimates stay blank. `option_influence.tsv` shows the new leader after each omission and `leave_one_out_shares.tsv` gives the recomputed breakdowns. Removing the only alternative to the original leader fixes that step by design. Those rows are identified separately from competitive rank changes.
+* **Noise** shows the variance of split differences under the same partition as a percentage of observed total variance. Counts and assigned depths double each half before differencing. The difference is divided by two for these and relative abundance, assuming roughly linear yields and independent half-depth errors at stable composition. For detection, richness, zeros and ALDEx3 outcomes the difference is divided by √2 and describes half-depth sensitivity only. Noise is displayed separately and can exceed 100%. A single split is noisy. Inspect low-depth flags and repeat at the target depth before acting.
+* The 95% percentile intervals resample biological units together across all pipelines, conditional on this grid. They require six units, at least 20 usable draws and at least 90% usable resamples. The default is 500 draws. These intervals exclude uncertainty about the choice of grid. Neither a high share nor a split comparison establishes a causal effect or greater accuracy.
+
+### Diagnose missing features and uneven losses
+
+A detection is a positive assigned count. Zeros use the fixed union of features detected in any full pipeline within a dataset. Lost and unassigned reads are excluded. With that fixed denominator the variances of richness and zero count must agree. Empty libraries are visible in detection totals and prevent relative abundance partitioning. The matched zero comparison requires nonempty libraries on both sides.
+
+* `zero_rates.tsv` uses ordered pipeline pairs differing at one step. Its denominator counts sample–feature comparisons with at least 10 counts under A. Its numerator counts those with zero under B. `processing_zeros.tsv` identifies samples and features. These are repeated comparisons, not independent observations. `feature_losses.tsv` reports mean count decreases, which can include reassignment.
+* Provide `step_reads.tsv` for imported runs and `groups.tsv` for group summaries. Compare `sample_losses.tsv`, `group_losses.tsv` and `loss_gaps.tsv`. Loss is conditional on entering the stage. Zero input is excluded. Group gaps compare the highest and lowest mean loss in percentage points. Inspect group sizes, initial depth and pipeline coverage.
+* Use `truth.tsv` with dataset, sample, feature and count for a mock community of known composition. `option_metrics.tsv` averages total variation distance (half the sum of absolute proportion differences) by option. `truth_changes.tsv` compares B minus A with all other choices matched. Negative means closer to truth. Incomplete spike-in profiles do not specify community composition. Compare the same known panel on both sides before using this metric.
+
+### Compare taxonomic references
+
+Place two or more versioned, tab-separated reference files in `reads/databases/`, each with columns `sequence` and `shared`. Use unique ACGT sequences within each file and harmonized labels at the same taxonomic rank. The filename stem identifies the database. Alternatively, include a `database` column in `reference.tsv`. The input manifest hashes the files.
+
+~~~sh
+biowzrd sensitivity --inputs reads --joint --steps database classifier -o references
+~~~
+
+Native comparisons use exact matches or a unique label among forward-prefix matches, with the reverse end checked for joined reads. Ambiguous or missing assignments go to Unassigned. Use compatible primer coordinates. This is a small-panel check. For production classifiers or large curated databases, import counts from externally classified runs and map labels onto the same taxonomy. Biowzrd does not download or train those classifiers. Without taxonomic mapping the reported features are sequence groups, which need not correspond to distinct taxa.
+
+### Which conclusions move?
+
+Add `--case Yungay --control Baquedano` with the appropriate group labels and local ALDEx3. The [soil notebook](atacama.ipynb) includes a four-pipeline example. The default scale uncertainty is 0.5. ALDEx3 runs on full matrices and available halves. `shares_effects.tsv` partitions log₂ effects. `shares_findings.tsv` partitions signed calls (−1 or +1 for BH-adjusted p below 0.05, otherwise 0). Untested features are excluded. Check `finding_coverage.tsv` for the full-run intersection and the subset testable in all halves. Without a common split panel, only full-run shares are available.
+
+`finding_changes.tsv` lists appearances, disappearances and significant reversals with both options and split disagreements for matched pairs. `feature_findings.tsv` ranks the main step for variable features on the shared panel. An absent row can reflect missing tests. Inspect `conclusion_runs.tsv` and `pipeline_effects.tsv`.
+
+For finding intervals, request `--finding-draws 200` explicitly. Each eligible draw refits every full pipeline on the same resampled pairs or samples within groups. With 60 pipelines this can add 12,000 ALDEx3 fits. Draws missing any required feature or with zero total variation cannot supply shares. Draws that lose any member of the fixed panel are detected before refitting. Inspect attempted and valid draw counts and the per-draw coverage in `finding_bootstrap.tsv` before interpreting the interval.
+
 ## Read the automatic method comparison
 
 The report opens with the largest measured step that has multiple methods in every contributing background, when available. Each bar shows total variance and the percentages explained by differences between method averages and by changing settings within methods. These shares apply to that step and the tested settings. Different levels of filtering stringency can drive large differences. A large percentage can accompany very little total variation.

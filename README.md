@@ -17,6 +17,18 @@ biowzrd verify step-review
 
 Open **step-review/report.html**. Start on Synthetic 2 and look under **What should I do?** Each step shows how often the change exceeded the noise for that combination of other settings. Inspect low-depth flags before interpreting the count. Biowzrd automatically compares method averages, individual settings and matched samples. Select a step to inspect paired changes, a sample heatmap and downloadable tables. Use an amplicon FASTQ folder (up to 5,000 seeded fragments per sample by default) or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
 
+## Which choices explain the total variation?
+
+The development branch adds a joint comparison. From this checkout, install the analysis extra and run the offline example.
+
+~~~sh
+python -m pip install '.[analysis]'
+biowzrd sensitivity --demo --joint --max-pipelines 60 -o grid
+biowzrd verify grid
+~~~
+
+Open **grid/report.html**. Compare counts, relative abundance, detected features and zeros. Each outcome shows the shares attributed to methods, settings and combinations, alongside split-read noise and biological uncertainty when estimable. Inspect which option makes a feature disappear and whether the ranking changes when an option is removed. The [joint analysis guide](docs/sensitivity.md#compare-combinations-of-steps) covers user-supplied reference databases, known truth, external pipelines and optional ALDEx3 refits. The rc2 downloads above predate this mode.
+
 ## Try a public 16S dataset
 
 The [Atacama soil notebook](docs/atacama.ipynb) starts with the [QIIME 2 soil tutorial data](https://docs.qiime2.org/2024.10/tutorials/atacama-soils/) and compares independent and pooled DADA2 inference. It uses 1,500 forward reads per library, one library per site and six sites per transect. Run the notebook with this branch installed and Rscript, DADA2 and ALDEx3 available.
