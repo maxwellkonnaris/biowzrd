@@ -116,6 +116,7 @@ def parser():
     c.add_argument("--workflows",action="store_true",help="Compare complete, primer-free DADA2, UNOISE and OTU workflows. Uses all reads and requires local tools.")
     c.add_argument("--amplicon-length",type=positive,help="Longest expected primer-free insert in bases. Required for paired workflows.")
     c.add_argument("--plan-only",action="store_true",help="Inspect the full workflow grid and quality profiles before running tools.")
+    c.add_argument("--no-workflow-splits",action="store_true",help="Omit complementary half runs to reduce workflow runtime. No noise estimate will be reported.")
     c.add_argument("--finding-draws",type=positive,help="Optional biological bootstrap refits of joint ALDEx3 shares, at least 20")
     c.add_argument("--inputs",type=Path,help="Folder of paired or single amplicon reads, or design.tsv and counts.tsv")
     c.add_argument("--demo",action="store_true",help="Generate two synthetic communities with known sample profiles")

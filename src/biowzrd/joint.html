@@ -197,7 +197,9 @@ function workflowView(d,pick,reset){
  const metrics=[...new Set(all.map(r=>r.outcome))];
  if(reset)$("metric").replaceChildren(...metrics.map(m=>new Option(outcomes[m],m)));
  const m=$("metric").value,rows=all.filter(r=>r.outcome===m),overall=rows.filter(r=>r.workflow==="All");
- const names=[...new Set(main.map(r=>r.workflow))];
+ const checks=pick("workflow_status"),names=checks.filter(r=>r.finished===r.planned).map(r=>r.workflow);
+ const excluded=checks.filter(r=>r.finished!==r.planned);
+ const genus=d.endsWith(" · genus");
  const control=$("workflow");
  if(reset)control.replaceChildren(...(names.length===1?names:["All",...names]).map(w=>new Option(w==="All"?"All workflows":w,w)));
  const w=control.value,scope=rows.filter(r=>r.workflow===w).sort((a,b)=>b.variance-a.variance);
@@ -206,11 +208,22 @@ function workflowView(d,pick,reset){
  $("lead").textContent=!scope.length?"The planned comparison is unavailable.":!scope[0].total?"No variation in "+outcomes[m]+" for this selection.":w==="All"?pct(overall[0].share_pct)+" of the variation in "+outcomes[m].replace(/^[A-Z](?=[a-z])/,s=>s.toLowerCase())+" is between workflows.":w+" · "+settingName(scope[0].source)+" accounts for "+pct(scope[0].share_pct)+" of variation within this workflow.";
  $("evidence").textContent=!scope.length?"Review failed or empty samples in Details.":w==="All"&&max&&["counts","composition"].includes(m)?max.workflow_a+" vs "+max.workflow_b+" — "+(m==="composition"?pct(max.composition_moved_pct)+" of mean relative abundance redistributed.":"absolute differences in mean counts sum to "+decimal(max.mean_absolute_count_sum)+" reads per sample."):"";
  $("action").textContent=w==="All"?"Select a workflow to examine its own settings. Each workflow receives equal weight.":"Shares use this workflow’s variance. Interactions capture changes that depend on several settings together.";
- $("scope").textContent=main.length+" main runs · "+(runs.length-main.length)+" stress runs excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
+ const omissions=pick("workflow_omissions").filter(r=>r.outcome===m&&(w==="All"||r.workflow===w));
+ const flips=omissions.filter(r=>r.changed&&!r.leader_fixed);
+ if(flips.length)$("action").textContent="The leading setting changes when an option is omitted. Check Details before choosing.";
+ if(excluded.length)$("action").textContent="Incomplete workflows excluded — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+". See affected samples in Details.";
+ $("scope").textContent=main.length+" main runs · "+runs.filter(r=>r.role.startsWith("half")).length+" split controls · "+runs.filter(r=>r.role==="stress").length+" stress runs excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
  $("overview").hidden=!scope.length;
- table($("overview"),["Source","Share","% of variation"],scope.map(r=>[settingName(r.source),bar({share_pct:r.share_pct,component:r.source==="Interactions"?"combination":""}),pct(r.share_pct)]));
+ const unit={counts:" reads (sum)",composition:"% moved",richness:" features",zeros:" zeros",detection:" features",depth:" reads",findings:" calls"}[m];
+ const magnitude=r=>r.mean_change===""?"—":decimal(r.mean_change)+unit;
+ table($("overview"),["Source","Share","Split noise (pp)",...(w==="All"?[]:["Mean change"])],scope.map(r=>{
+   const share=el("div");share.className="share";share.append(bar(r),el("span",pct(r.share_pct)));
+   return [settingName(r.source),share,decimal(r.noise_pct_of_total),...(w==="All"?[]:[magnitude(r)])]
+ }));
+ if(w!=="All"&&scope.length&&scope[0].mean_change!=="")$("evidence").textContent="Matched settings differed by "+magnitude(scope[0])+" on average.";
+ if(genus)$("scope").textContent+=" · "+decimal(main.reduce((a,r)=>a+r.unclassified,0))+" unclassified reads across main runs";
  $("workflowInfo").hidden=false;
- $("workflowInfo").textContent="Descriptive comparison of the declared grid. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
+ $("workflowInfo").textContent="The split column shows noise in percentage points of total variation. A dash means unavailable. Matched changes average pairs differing only at the named setting. Descriptive comparison of the declared grid. Count distances sum absolute differences across features. Composition distances use half the sum of absolute differences in proportions. Both compare workflow means within each sample. See workflow_shares.tsv for the complete breakdown.";
  $("partition").parentElement.querySelector("h2").textContent="What was compared?";
  $("workflowInfo").previousElementSibling.hidden=true;
  $("partition").hidden=true;$("detection").hidden=true;
@@ -220,6 +233,8 @@ function workflowView(d,pick,reset){
  taxonPage(d,pick);
  const hits=new Map(pick("finding_counts").map(r=>[r.run,r.hits]));
  const view=runs.filter(r=>w==="All"||r.workflow===w);
+ const levels=(p.workflow_levels||[]).filter(r=>w==="All"||r.workflow===w);
+ const declared=levels.map(r=>({...r,usage:r.tier==="stress"?"Stress only":levels.filter(x=>x.workflow===r.workflow&&x.setting===r.setting&&x.tier==="main").length>1?"Varied":"Fixed"}));
  const stable=pick("stable");
  if(report.settings.case){
    if(scope.length)$("evidence").textContent+=" "+stable.length+" features retained direction and significance in every main run. Check ALDEx3 coverage.";
@@ -228,10 +243,13 @@ function workflowView(d,pick,reset){
    panel("ALDEx3 tests","Skipped tests remain unavailable.","conclusion_runs",pick("conclusion_runs"))
  }
  panel("How far apart were the workflows?","Means over the declared main settings. A read can contribute to both a loss and a gain in the absolute count sum.","workflow_distances",size,true);
+ panel("Which workflows finished?","Only complete workflow grids enter this comparison.","workflow_status",checks,true);
+ panel("What failed or lost a sample?","The failed pipeline, settings and affected samples stay available even when the workflow is excluded.","run_status",runs.filter(r=>r.status!=="finished").map(r=>({run:r.run,workflow:r.workflow,role:r.role,status:r.status,empty_samples:r.empty_samples,reason:r.reason,settings:r.configuration})),true);
+ panel("Does omitting one option change the leader?","Each row recomputes the split with one level removed. Leader fixed means the omission left the leading setting with only one possible value.","workflow_omissions",omissions.sort((a,b)=>Number(b.changed&&!b.leader_fixed)-Number(a.changed&&!a.leader_fixed)),flips.length>0);
  const baseline=view.filter(r=>r.role==="choice"&&String(r.baseline).toLowerCase()==="true");
  panel("Baseline workflows","First declared level of every setting. Assigned reads are means per sample on the common coordinates.","design",baseline.map(r=>({workflow:r.workflow,run:r.run,assigned:r.assigned,status:r.status,settings:r.configuration})),true);
- panel("Which runs completed?","Assigned reads are means per sample. Stress runs are separate. Inspect native_counts.tsv for original identifiers and counts.tsv for the comparison coordinates.","run_status",view.map(r=>({run:r.run,workflow:r.workflow,role:r.role,baseline:r.baseline,status:r.status,assigned:r.assigned,significant:hits.get(r.run)??"",reason:r.reason,settings:r.configuration,justification:r.reason_for_choice})),true);
- panel("Why these settings?","The first main value of each setting defines the baseline. See quality_bins.tsv for the FASTQ quality review.","workflow_levels",(p.workflow_levels||[]).filter(r=>w==="All"||r.workflow===w),true);
+ panel("Which runs completed?","Assigned reads are means per sample. Stress runs are separate. Inspect native_counts.tsv for original identifiers and counts.tsv for the comparison coordinates.","run_status",view.map(r=>({run:r.run,workflow:r.workflow,role:r.role,baseline:r.baseline,status:r.status,assigned:r.assigned,unclassified:r.unclassified??"",significant:hits.get(r.run)??"",reason:r.reason,settings:r.configuration,justification:r.reason_for_choice})),true);
+ panel("Why these settings?","The first main value of each setting defines the baseline. See quality_bins.tsv for the FASTQ quality review.","workflow_levels",declared,true);
  panel("Distribution of variation","Within-workflow percentages use a separate denominator for each workflow.","workflow_shares",rows);
  panel("Group-zero flags","At least 10 reads in the same group under another main run.","group_zeros",pick("group_zeros"));
  panel("How many fragments entered each run?","The same full libraries enter all workflows.","sampling",p.sampling||[]);

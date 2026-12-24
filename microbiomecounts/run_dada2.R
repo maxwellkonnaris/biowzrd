@@ -37,7 +37,8 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                                 maxEE = max_ee, truncQ = 2, maxN = 0, rm.phix = TRUE,
                                 multithread = threads, verbose = debug_mode)
   write.csv(data.frame(RunAccession = ids, stats), file.path(folder, "summary.csv"), row.names = FALSE)
-  if (nrow(stats) != length(ids) || any(stats[, "reads.out"] < 1)) stop("Sample lost during filtering")
+  if (nrow(stats) != length(ids)) stop("Missing sample in filter summary")
+  if (any(stats[, "reads.out"] < 1)) stop("Sample lost during filtering: ", paste(ids[stats[, "reads.out"] < 1], collapse = ", "))
   infer <- function(paths) {
     err <- dada2::learnErrors(paths, nbases = learn_bases, randomize = order == "random",
                               multithread = threads, verbose = debug_mode)
@@ -73,6 +74,25 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   clean <- if (chimera == "none") counts else
     dada2::removeBimeraDenovo(counts, method = chimera, multithread = threads)
   if (!ncol(clean) || !identical(rownames(clean), ids)) stop("No retained variants or sample order changed")
+  if (trace_reads == 2) {
+    assignments <- lapply(seq_along(ids), function(i) {
+      id <- as.character(ShortRead::id(ShortRead::readFastq(filt[i])))
+      forward <- f$fit[[i]]$map[f$derep[[i]]$map]
+      if (reverse) {
+        backward <- r$fit[[i]]$map[r$derep[[i]]$map]
+        merged <- samples[[i]]
+        pos <- match(paste(forward, backward), paste(merged$forward, merged$reverse))
+        target <- merged$sequence[pos]
+      } else {
+        target <- f$fit[[i]]$sequence[ifelse(forward > 0, forward, NA_integer_)]
+      }
+      keep <- !is.na(target) & target %in% colnames(clean)
+      stopifnot(length(id) == length(target), !anyDuplicated(id), sum(keep) == sum(clean[i,]))
+      data.frame(sample = rep(ids[i], sum(keep)), fragment = id[keep], target = target[keep])
+    })
+    write.table(do.call(rbind, assignments), file.path(outdir, "assignments.tsv"),
+                sep = "\t", row.names = FALSE, quote = FALSE)
+  }
   write.table(data.frame(sample = ids, input = stats[,1], filtered = stats[,2],
               denoised = vapply(f$fit, function(v) sum(dada2::getUniques(v)), numeric(1)),
               combined = rowSums(counts), retained = rowSums(clean)),

@@ -1243,6 +1243,7 @@ def report(root, summary, opts, sections):
             "workflow_levels",
             "workflow_status",
             "workflow_distances",
+            "workflow_omissions",
             "joint_summary",
             "interactions",
             "grid",
@@ -1306,6 +1307,25 @@ def report(root, summary, opts, sections):
             )
             for r, status in zip(sections["design"], sections["run_status"])
         ]
+        if "genus_status" in sections:
+            coverage = defaultdict(list)
+            for r in sections["genus_coverage"]:
+                coverage[r["run"]].append(r)
+            for dataset in list(detail["datasets"]):
+                detail["datasets"].append(dataset + " · genus")
+            for run, status in zip(list(detail["runs"]), sections["genus_status"]):
+                samples = coverage[run["run"]]
+                detail["runs"].append(
+                    {
+                        **run,
+                        **status,
+                        "dataset": run["dataset"] + " · genus",
+                        "assigned": fmean(r["depth"] for r in samples)
+                        if samples
+                        else "",
+                        "unclassified": sum(r["unassigned"] or 0 for r in samples),
+                    }
+                )
         detail["stable"] = [
             r
             for r in sections.get("conclusions", [])
@@ -1320,7 +1340,8 @@ def report(root, summary, opts, sections):
             [
                 "Each workflow has equal weight. Within a workflow each main configuration has equal weight. Biological blocks have equal weight, with samples averaged within blocks.",
                 "Between compares workflow means. Within averages the workflow variances. Each setting share uses its own workflow variance as denominator. Interactions are the remainder after the individual settings. A dash means zero total spread.",
-                "These are descriptive shares on the predeclared grid. They do not establish accuracy or sampling uncertainty. An incomplete main run withholds the split. Stress runs never enter the primary comparison.",
+                "These are descriptive shares on the predeclared grid. They do not establish accuracy or sampling uncertainty. Only workflows with complete main grids enter each split. Stress runs never enter the primary comparison.",
+                "Matched size is the mean absolute change between otherwise identical settings. Count distance sums absolute differences. Composition uses half their sum on proportions. Split noise is shown in percentage points of total variance, never subtracted. Detection, richness, zeros and findings use half-depth diagnostics.",
                 "Shared sequence coordinates can collapse distinct variants and OTU membership can differ from ASV identity. Inspect native_counts.tsv, feature_map.tsv and shared_regions.tsv before interpreting differences.",
                 "Finding states compare significance, nonsignificance and nondetection for features significant in at least one main run. Stable findings require consistent direction and BH-adjusted p below 0.05 in every main pipeline.",
             ],

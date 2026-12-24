@@ -62,7 +62,9 @@ def imported(folder, joint=False):
     for r in design:
         if joint:
             if r.setdefault("role", "choice") not in (
-                ("choice", "stress") if "workflow" in r else (*ROLES, "matched")
+                ("choice", "stress", "half1", "half2")
+                if "workflow" in r
+                else (*ROLES, "matched")
             ):
                 raise ValueError("Unknown control role")
             if not isinstance(json.loads(r.get("configuration", "null")), dict):
@@ -690,6 +692,7 @@ def sensitivity(
     workflows=False,
     amplicon_length=None,
     plan_only=False,
+    no_workflow_splits=False,
 ):
     limit = reads_per_sample
     reads_per_sample = 5000 if limit is None else limit
@@ -790,12 +793,13 @@ def sensitivity(
             workflows=True,
             joint=True,
             plan_only=plan_only,
+            no_workflow_splits=no_workflow_splits,
             amplicon_length=amplicon_length,
             vsearch=vsearch,
             dada2=dada2,
             reads_per_sample=None,
         )
-    elif amplicon_length or plan_only:
+    elif amplicon_length or plan_only or no_workflow_splits:
         raise ValueError("Use --workflows with --amplicon-length or --plan-only")
     if precomputed and (steps or vsearch or dada2):
         raise ValueError("Use the supplied design without FASTQ options")
@@ -836,7 +840,16 @@ def sensitivity(
                     ],
                     opts,
                 )
-    env = runtime(opts)
+    env = runtime(
+        {
+            **opts,
+            "dada2": dada2
+            or bool(
+                workflows
+                and any((folder / n).exists() for n in ("genus.fa", "genus.fa.gz"))
+            ),
+        }
+    )
     if joint:
         try:
             import numpy as np
@@ -871,7 +884,7 @@ def sensitivity(
             tables.write_rows(root / "planned.tsv", design)
             tables.write_rows(root / "workflows.tsv", levels)
             matrices, tracking, mappings, errors = wf.execute(
-                libs, design, opts, inventory
+                libs, design, opts, inventory, traces
             )
             if matrices:
                 tables.write_rows(root / "native_counts.tsv", long_rows(matrices))
@@ -1025,9 +1038,13 @@ def sensitivity(
         if joint:
             from .joint import analyze
 
+            if workflows:
+                genus, genus_warnings = wf.genus_comparison(
+                    folder, root, opts, design, blocks, sections, traces, errors
+                )
             for row in design:
                 run = row["run"]
-                if row["dataset"] in align and run in traces:
+                if (row["dataset"] in align or workflows) and run in traces:
                     labels, fragments = traces[run]
                     traces[run] = (
                         [mappings.get((run, f), f) for f in labels],
@@ -1036,8 +1053,14 @@ def sensitivity(
 
             if workflows:
                 extra, joint_warnings = wf.compare(
-                    folder, design, matrices, blocks, opts, sections, depth_only
+                    folder, design, matrices, blocks, opts, sections, depth_only, traces
                 )
+                joint_warnings.extend(genus_warnings)
+                for key, vals in genus.items():
+                    if key in sections:
+                        sections[key].extend(vals)
+                    else:
+                        extra.setdefault(key, []).extend(vals)
             else:
                 extra, joint_warnings = analyze(
                     folder, design, matrices, blocks, opts, sections, depth_only, traces

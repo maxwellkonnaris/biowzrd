@@ -7,6 +7,7 @@ from collections import Counter
 from importlib.resources import as_file
 from itertools import combinations, product
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 
 from . import reads, tables, tools
@@ -52,7 +53,15 @@ def defaults(paired):
         },
         "UNOISE": {
             **common,
-            "minsize": (["8"], "VSEARCH UNOISE default abundance."),
+            "minsize": (["8", "4"], "Minimum abundance for centroid discovery."),
+            "assignment_identity": (
+                ["0.97"],
+                "Biowzrd recruitment threshold for filtered reads after centroid discovery.",
+            ),
+            "assignment_search": (
+                ["best"],
+                "Search all eligible centroids and retain the highest-identity hit. Ties take one match.",
+            ),
             "alpha": (["2"], "VSEARCH UNOISE default abundance skew."),
             "chimera": (["uchime3_denovo"], "Post-denoising chimera check for UNOISE."),
         },
@@ -77,6 +86,7 @@ def defaults(paired):
 def validate(key, value, paired, stress):
     choices = {
         "pool": ("independent", "pseudo", "pooled"),
+        "assignment_search": ("best", "first"),
         "singletons": ("keep", "remove"),
         "chimera": (
             "consensus",
@@ -105,9 +115,14 @@ def validate(key, value, paired, stress):
             or (not x and key not in ("truncation", "max_diffs"))
         ):
             raise ValueError(f"Invalid {key}: {value}")
-        if key not in ("max_ee", "alpha", "identity") and not x.is_integer():
+        if (
+            key not in ("max_ee", "alpha", "identity", "assignment_identity")
+            and not x.is_integer()
+        ):
             raise ValueError(f"Expected integer {key}")
-        if (key == "identity" and x > 1) or (key == "min_overlap" and x < 5):
+        if (key in ("identity", "assignment_identity") and x > 1) or (
+            key == "min_overlap" and x < 5
+        ):
             raise ValueError(f"Invalid {key}: {value}")
         result.append(str(int(x)) if x.is_integer() else str(x))
     return ":".join(result)
@@ -138,6 +153,8 @@ def plan(folder, options, inventory):
     lengths = []
     cuts = [0, 0] if paired else [0]
     quality = []
+    suggested = []
+    lengths_by_mate = []
     for lib in libs:
         if bool(lib["Fastq2"]) != paired:
             raise ValueError("Separate paired and single-end libraries.")
@@ -151,6 +168,7 @@ def plan(folder, options, inventory):
                     chunk = q[i : i + 10]
                     bins[side][i] += sum(chunk) - 33 * len(chunk)
                     bases[side][i] += len(chunk)
+        cuts = [0] * len(bins)
         for side, row in enumerate(bins):
             for pos, score in sorted(row.items()):
                 mean = score / bases[side][pos]
@@ -165,6 +183,18 @@ def plan(folder, options, inventory):
                 )
                 if pos >= 50 and mean < 25:
                     cuts[side] = min(cuts[side] or pos, pos)
+        typical_lengths = []
+        for side in range(len(cuts)):
+            cumulative = 0
+            for n in sorted({p[side] for p in sizes}):
+                cumulative += sum(v for p, v in sizes.items() if p[side] == n)
+                if cumulative * 2 >= sum(sizes.values()):
+                    typical_lengths.append(n)
+                    if not cuts[side]:
+                        cuts[side] = max(50, n - 10)
+                    break
+        suggested.append(cuts)
+        lengths_by_mate.append(typical_lengths)
         lengths.append(sizes)
         total = sum(sizes.values())
         inventory.append(
@@ -176,19 +206,35 @@ def plan(folder, options, inventory):
                 seed=options["seed"],
             )
         )
+    typical = [round(median(x[j] for x in suggested)) for j in range(len(cuts))]
+    cap = [round(median(x[j] for x in lengths_by_mate)) for j in range(len(cuts))]
+    for row, local in zip(inventory, suggested):
+        row["suggested_cut"] = ":".join(map(str, local))
+        row["typical_cut"] = ":".join(map(str, typical))
+        row["early_decline"] = any(a + 20 <= b for a, b in zip(local, typical))
     enabled = defaults(paired)
-    if any(cuts) and all(
-        all(
-            all(c <= n for c, n in zip(cuts, p))
-            and (not paired or sum(c or n for c, n in zip(cuts, p)) >= longest + 20)
-            for p in sizes
-        )
-        for sizes in lengths
-    ):
-        enabled["DADA2"]["truncation"] = (
-            [":".join(map(str, cuts)), ":".join("0" for _ in cuts)],
-            "Biowzrd sensitivity check following the tutorial quality review. Cut before the first 10-base bin averaging below Q25 after base 50 in any library, versus no fixed cut. Zero preserves that mate.",
-        )
+    candidates = []
+    for shift in (0, -10, 10, -20, 20):
+        candidate = [n + shift for n in typical]
+        if (
+            any(x < 50 or x > limit for x, limit in zip(candidate, cap))
+            or candidate == cap
+        ):
+            continue
+        if paired and sum(candidate) < longest + 20:
+            continue
+        if any(
+            not any(all(x <= n for x, n in zip(candidate, pair)) for pair in sizes)
+            for sizes in lengths
+        ):
+            continue
+        candidates.append(":".join(map(str, candidate)))
+        if len(candidates) == 3:
+            break
+    enabled["DADA2"]["truncation"] = (
+        candidates,
+        "Biowzrd 16S sensitivity grid around the median library cut by mate. Shift 10 or 20 bases where read length and overlap permit.",
+    )
     if not options["dada2"]:
         enabled.pop("DADA2")
     if not options["vsearch"]:
@@ -226,6 +272,23 @@ def plan(folder, options, inventory):
                 stress.append((w, k, item))
             else:
                 changes.setdefault((w, k), []).append(item)
+    if "DADA2" in enabled:
+        zeros = "0:0" if paired else "0"
+        if any(v[0] == zeros for v in changes.get(("DADA2", "truncation"), [])):
+            raise ValueError(
+                "Use tier stress for no fixed truncation in 16S workflows."
+            )
+        if not any(
+            w == "DADA2" and k == "truncation" and item[0] == zeros
+            for w, k, item in stress
+        ):
+            stress.append(
+                (
+                    "DADA2",
+                    "truncation",
+                    (zeros, "No fixed cut is a stress test for 16S.", DADA),
+                )
+            )
     runs, levels = [], []
     for w, settings in enabled.items():
         menu = {}
@@ -245,6 +308,10 @@ def plan(folder, options, inventory):
                     for v in values
                 ],
             )
+            if not items:
+                raise ValueError(
+                    "No feasible 16S truncation with sufficient overlap. Check --amplicon-length or provide reviewed truncation values in workflows.tsv."
+                )
             menu[k] = [v for v, _, _ in items]
             if len(set(menu[k])) != len(items):
                 raise ValueError(f"Duplicate {w} {k} level")
@@ -259,7 +326,11 @@ def plan(folder, options, inventory):
                         tier="main",
                     )
                 )
-        if len(runs) + math.prod(map(len, menu.values())) > options["max_pipelines"]:
+        if (
+            sum(r["role"] == "choice" for r in runs)
+            + math.prod(map(len, menu.values()))
+            > options["max_pipelines"]
+        ):
             raise ValueError(
                 "Complete workflow grid exceeds --max-pipelines. Narrow the settings or raise the limit. No subset was drawn."
             )
@@ -317,11 +388,34 @@ def plan(folder, options, inventory):
                     ),
                 )
             )
-    if len(runs) > 4096:
+    if not options.get("no_workflow_splits"):
+        for row in list(runs):
+            if row["role"] == "choice":
+                for role in ("half1", "half2"):
+                    runs.append(
+                        {
+                            **row,
+                            "role": role,
+                            "baseline": False,
+                            "run": row["run"] + "_" + role,
+                        }
+                    )
+    if sum(r["role"] in ("choice", "stress") for r in runs) > 4096:
         raise ValueError(
             "Limit workflow experiments to 4096 runs including stress tests."
         )
     for level in levels:
+        if (
+            level["setting"] == "minsize"
+            and level["reason"] == "Minimum abundance for centroid discovery."
+        ):
+            if level["value"] == "4":
+                level.update(
+                    reason="Lower minimum used in a published 16S sediment study.",
+                    source="https://pmc.ncbi.nlm.nih.gov/articles/PMC8236954/",
+                )
+            else:
+                level["reason"] = "VSEARCH UNOISE default abundance."
         if level["setting"] == "max_ee" and level["source"] == VSEARCH:
             level["source"] = (
                 "https://pmc.ncbi.nlm.nih.gov/articles/PMC9580936/"
@@ -338,7 +432,7 @@ def invoke(args, cwd):
         raise ValueError(" ".join(msg.split())[-500:] or f"{args[0]} failed")
 
 
-def dada(libs, config, opts, tmp):
+def dada(libs, config, opts, tmp, assign):
     table = tmp / "input.tsv"
     tables.write_rows(
         table,
@@ -371,11 +465,15 @@ def dada(libs, config, opts, tmp):
                 "--reverse_trunc=" + (cuts[1] if len(cuts) > 1 else "0"),
                 "--max_ee=" + config["max_ee"],
                 "--pool=" + config["pool"],
+                "--trace_reads=" + ("2" if assign else "0"),
                 "--chimera=" + config["chimera"],
                 "--seed=" + str(opts["seed"]),
             ],
             tmp,
         )
+    if assign:
+        for r in tables.rows(dest / "assignments.tsv"):
+            assign(r["sample"], int(r["fragment"]), r["target"])
     counts = {r["Accession"]: Counter() for r in libs}
     for row in tables.rows(dest / "counts.tsv"):
         for sample, c in counts.items():
@@ -392,7 +490,7 @@ def dada(libs, config, opts, tmp):
     return counts, stages
 
 
-def cluster(libs, workflow, cfg, opts, tmp):
+def cluster(libs, workflow, cfg, opts, tmp, assign):
     def run(*args):
         invoke(["vsearch", *args, "--quiet", "--threads", opts["threads"]], tmp)
 
@@ -490,8 +588,12 @@ def cluster(libs, workflow, cfg, opts, tmp):
         "--db",
         db,
         "--id",
-        cfg.get("identity", "0.97"),
+        cfg.get("identity", cfg.get("assignment_identity")),
         "--maxaccepts",
+        0 if cfg.get("assignment_search") == "best" else 1,
+        "--maxrejects",
+        0 if cfg.get("assignment_search") == "best" else 32,
+        "--maxhits",
         1,
         "--strand",
         "plus",
@@ -505,30 +607,102 @@ def cluster(libs, workflow, cfg, opts, tmp):
             if fields[0] == "H":
                 source, target = (seqs[int(x.split(";")[0])] for x in fields[8:10])
                 mapping[source] = target
-    for s, row in filtered.items():
+    for i, (s, row) in enumerate(filtered.items()):
+        if assign and row:
+            for label, seq, _ in reads.records(tmp / f"filtered{i}.fq"):
+                target = mapping.get(seq.decode().upper())
+                if target:
+                    assign(s, int(label), target)
         for f, n in row.items():
             if f in mapping:
                 counts[s][mapping[f]] += n
     return counts, stages
 
 
-def execute(libs, design, opts, inventory):
+def prepared(libs, inventory, opts, tmp):
+    """Use the same fragment positions and complementary halves for every method."""
+    from contextlib import ExitStack
+
+    import numpy as np
+
+    sources = {"choice": []}
+    if not opts.get("no_workflow_splits"):
+        sources.update(half1=[], half2=[])
+    for i, (lib, meta) in enumerate(zip(libs, inventory)):
+        n = meta["available"]
+        if len(sources) > 1 and n < 2:
+            raise ValueError("Split controls need at least two fragments per sample")
+        rng = np.random.default_rng([opts["seed"], i])
+        mask = np.arange(n) < n // 2
+        rng.shuffle(mask)
+        with ExitStack() as stack:
+            files = {}
+            for role in sources:
+                entry = dict(Accession=lib["Accession"], Fastq2="")
+                files[role] = []
+                for side in range(2 if lib["Fastq2"] else 1):
+                    path = tmp / f"{i}-{role}-{side}.fq"
+                    entry["Fastq" + str(side + 1)] = str(path)
+                    files[role].append(stack.enter_context(path.open("wb")))
+                sources[role].append(entry)
+            for j, pair in enumerate(
+                reads.paired_records(lib["Fastq1"], lib["Fastq2"] or None)
+            ):
+                for side, (_, seq, q) in enumerate(pair):
+                    record = b"@%d\n%s\n+\n%s\n" % (j, seq, q)
+                    files["choice"][side].write(record)
+                    if len(sources) > 1:
+                        files["half1" if mask[j] else "half2"][side].write(record)
+    return sources
+
+
+def execute(libs, design, opts, inventory, traces):
+    with TemporaryDirectory() as tmp:
+        sources = prepared(libs, inventory, opts, Path(tmp))
+        return run_grid(sources, design, opts, inventory, traces)
+
+
+def run_grid(sources, design, opts, inventory, traces):
     matrices, tracking, mappings, errors = {}, [], {}, {}
-    totals = {r["sample"]: r["available"] for r in inventory}
+    sizes = {r["sample"]: r["available"] for r in inventory}
     for row in design:
         run, w = row["run"], row["workflow"]
+        role = row["role"]
+        libs = sources.get(role, sources["choice"])
+        totals = {
+            s: (n // 2 if role == "half1" else n - n // 2 if role == "half2" else n)
+            for s, n in sizes.items()
+        }
+        if role == "choice":
+            from array import array
+
+            labels = {"Lost": 0}
+            indexes = {s: array("I", [0]) * n for s, n in sizes.items()}
+
+            def assign(sample, j, seq):
+                if j < 0 or j >= sizes[sample] or indexes[sample][j]:
+                    raise ValueError("Invalid or duplicate fragment")
+                indexes[sample][j] = labels.setdefault(seq, len(labels))
+        else:
+            assign = None
         cfg = {k: v[1] for k, v in json.loads(row["configuration"]).items()}
         try:
             with TemporaryDirectory() as folder:
                 tmp = Path(folder)
                 counts, stages = (
-                    dada(libs, cfg, opts, tmp)
+                    dada(libs, cfg, opts, tmp, assign)
                     if w == "DADA2"
-                    else cluster(libs, w, cfg, opts, tmp)
+                    else cluster(libs, w, cfg, opts, tmp, assign)
                 )
         except (ValueError, subprocess.SubprocessError) as exc:
             errors[run] = str(exc)
             continue
+        if assign:
+            names = list(labels)
+            for s, c in counts.items():
+                if Counter(names[j] for j in indexes[s] if j) != c:
+                    raise ValueError("Fragment assignments disagree with native counts")
+            traces[run] = (names, indexes)
         for s, c in counts.items():
             n = sum(c.values())
             if n > totals[s]:
@@ -555,6 +729,123 @@ def execute(libs, design, opts, inventory):
             c["Lost"] = totals[s] - n
         matrices[run] = {"final": counts}
     return matrices, tracking, mappings, errors
+
+
+def genus_tables(folder, native, opts):
+    """Map native variants before projection, using one reference for every workflow."""
+    reference = next(
+        (folder / n for n in ("genus.fa.gz", "genus.fa") if (folder / n).is_file()),
+        None,
+    )
+    manual = folder / "genus.tsv"
+    if not reference and not manual.is_file():
+        return None
+    if (
+        sum((folder / n).is_file() for n in ("genus.fa.gz", "genus.fa", "genus.tsv"))
+        != 1
+    ):
+        raise ValueError("Supply just one genus.tsv or DADA2 genus training FASTA.")
+    from . import spread
+
+    if manual.is_file():
+        taxonomy = {}
+        for r in tables.rows(manual, ["feature", "genus"]):
+            if (
+                r["feature"] in taxonomy
+                or not r["feature"].strip()
+                or r["genus"] == "Lost"
+            ):
+                raise ValueError(
+                    "Use unique native identifiers and valid genera in genus.tsv"
+                )
+            taxonomy[r["feature"]] = r["genus"].strip() or "Unassigned"
+    else:
+        seqs = sorted(
+            {
+                r["feature"]
+                for r in tables.rows(native)
+                if r["feature"] not in spread.RESERVED
+            }
+        )
+        if any(set(s.upper()) - set("ACGTN") for s in seqs):
+            raise ValueError(
+                "Training FASTA requires native DNA sequences. Supply genus.tsv for other identifiers."
+            )
+        with TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "seq").write_text("\n".join(seqs) + "\n")
+            code = """args <- commandArgs(TRUE)
+set.seed(as.integer(args[2]))
+x <- readLines("seq")
+a <- dada2::assignTaxonomy(x, args[1], minBoot=50, multithread=1)
+stopifnot("Genus" %in% colnames(a), identical(rownames(a), x))
+writeLines(ifelse(is.na(a[,"Genus"]), "Unassigned", a[,"Genus"]), "result")"""
+            invoke(["Rscript", "--vanilla", "-e", code, reference, opts["seed"]], tmp)
+            taxonomy = dict(
+                zip(seqs, (tmp / "result").read_text().splitlines(), strict=True)
+            )
+    matrices = {}
+    for r in tables.rows(native):
+        if r.get("stage", "final") != "final":
+            continue
+        c = matrices.setdefault(r["run"], {"final": {}})["final"].setdefault(
+            r["sample"], Counter()
+        )
+        f = r["feature"]
+        key = f if f in spread.RESERVED else taxonomy.setdefault(f, "Unassigned")
+        c[key] += float(r["count"])
+    return matrices, taxonomy
+
+
+def genus_comparison(folder, root, opts, design, blocks, sections, traces, errors):
+    from . import sensitivity, stability
+
+    native = root / "native_counts.tsv"
+    result = genus_tables(folder, native, opts) if native.exists() else None
+    if result is None:
+        return {}, []
+    matrices, taxonomy = result
+    for run, reason in errors.items():
+        if reason:
+            matrices.pop(run, None)
+    if matrices:
+        tables.write_rows(root / "genus_counts.tsv", sensitivity.long_rows(matrices))
+    status, samples, _ = sensitivity.output_rows(design, matrices, errors, {})
+    inputs = dict(run_status=status, sample_metrics=samples)
+    if opts["case"]:
+        inputs.update(
+            stability.compare(
+                folder,
+                design,
+                matrices,
+                blocks,
+                opts["case"],
+                opts["control"],
+                opts["seed"],
+                opts["da_draws"],
+                opts["gamma"],
+                include_halves=True,
+            )
+        )
+    mapped = {
+        i: ([taxonomy.get(f, "Unassigned") if f != "Lost" else f for f in labels], a)
+        for i, (labels, a) in traces.items()
+    }
+    result, warnings = compare(
+        folder, design, matrices, blocks, opts, inputs, set(), mapped
+    )
+    for k in ("pipeline_effects", "conclusions", "conclusion_runs"):
+        if k in inputs:
+            result[k] = inputs[k]
+    for table in result.values():
+        for r in table:
+            r["dataset"] += " · genus"
+    result["genus_map"] = [
+        dict(feature=f, genus=g) for f, g in sorted(taxonomy.items())
+    ]
+    result["genus_status"] = status
+    result["genus_coverage"] = samples
+    return result, ["Genus comparison · " + w for w in warnings]
 
 
 def partition(gram, groups, configs):
@@ -611,7 +902,134 @@ def partition(gram, groups, configs):
         yield row(w, "Interactions", max(0.0, amount - assigned), amount)
 
 
-def compare(folder, design, matrices, blocks, opts, sections, depth_only):
+def matched_changes(d, ids, configs, groups, full, names, weights, traces, out):
+    """Attribute changes only to pairs that differ at a single workflow setting."""
+    from collections import defaultdict
+
+    from . import joint
+
+    sizes = defaultdict(Counter)
+    pairs = defaultdict(list)
+    for w, idx in groups.items():
+        for k, x, y in joint.contrasts([configs[i] for i in idx]):
+            i, j = idx[x], idx[y]
+            pairs[w, k].append((i, j))
+            for s, weight in zip(names, weights):
+                a, b = full[i][s], full[j][s]
+                na, nb = sum(a.values()), sum(b.values())
+                features = a.keys() | b.keys()
+                values = sizes[w, k]
+                values["counts"] += weight * sum(
+                    abs(a.get(f, 0) - b.get(f, 0)) for f in features
+                )
+                values["depth"] += weight * abs(na - nb)
+                values["richness"] += weight * abs(len(a) - len(b))
+                values["zeros"] = values["richness"]
+                values["detection"] += weight * len(a.keys() ^ b.keys())
+                values["composition"] += (
+                    50
+                    * weight
+                    * sum(abs(a.get(f, 0) / na - b.get(f, 0) / nb) for f in features)
+                )
+                for u, v, old, new in ((i, j, a, b), (j, i, b, a)):
+                    missing = {f: n for f, n in old.items() if f not in new}
+                    if not missing:
+                        continue
+                    paths = joint.trace_zero(traces, ids[u], ids[v], s, missing, k)
+                    for f, routes in paths.items():
+                        for (fate, target), n in routes.items():
+                            out["read_fates"].append(
+                                dict(
+                                    dataset=d,
+                                    step=w + " · " + k,
+                                    option_a=ids[u],
+                                    option_b=ids[v],
+                                    sample=s,
+                                    feature=f,
+                                    fate=fate,
+                                    destination=target,
+                                    reads=n,
+                                )
+                            )
+    return pairs, sizes
+
+
+def summarize_grid(
+    d, metric, gram, configs, groups, out, pairs, sizes, noise=None, unsupported=()
+):
+    rows = list(partition(gram, groups, configs))
+    ref = (
+        {}
+        if noise is None
+        else {
+            (r["workflow"], r["source"]): r["variance"]
+            for r in partition(noise, groups, configs)
+            if r["workflow"] not in unsupported
+        }
+    )
+    for r in rows:
+        key = r["workflow"], r["source"]
+        r["matched_pairs"] = len(pairs.get(key, []))
+        r["mean_change"] = (
+            sizes[key][metric] / len(pairs[key])
+            if key in pairs and metric in sizes[key]
+            else ""
+        )
+        r["split_variance"] = ref.get(key, "")
+        r["noise_pct_of_total"] = (
+            100 * ref[key] / r["total"] if key in ref and r["total"] else ""
+        )
+        out["workflow_shares"].append(dict(dataset=d, outcome=metric, **r))
+
+    def leader(data, w):
+        ranks = [
+            r
+            for r in data
+            if r["workflow"] == w
+            and r["source"] != "Interactions"
+            and r["variance"] > 0
+        ]
+        return max(ranks, key=lambda r: r["variance"])["source"] if ranks else ""
+
+    for w, idx in groups.items():
+        top = leader(rows, w)
+        for k in configs[idx[0]]:
+            levels = sorted({configs[i][k] for i in idx})
+            if len(levels) < 2:
+                continue
+            for level in levels:
+                subset = {**groups, w: [i for i in idx if configs[i][k] != level]}
+                trial = list(partition(gram, subset, configs))
+                after = leader(trial, w)
+                out["workflow_omissions"].append(
+                    dict(
+                        dataset=d,
+                        outcome=metric,
+                        workflow=w,
+                        setting=k,
+                        omitted=joint_label(level),
+                        original_leader=top,
+                        new_leader=after,
+                        changed=after != top,
+                        leader_fixed=k == top and len(levels) == 2,
+                        between_pct=trial[0]["share_pct"],
+                        remaining_shares=json.dumps(
+                            {
+                                r["source"]: r["share_pct"]
+                                for r in trial
+                                if r["workflow"] == w
+                            },
+                            sort_keys=True,
+                        ),
+                    )
+                )
+
+
+def joint_label(level):
+    return " · ".join(level)
+
+
+def compare(folder, design, matrices, blocks, opts, sections, depth_only, traces=None):
     from collections import defaultdict
 
     import numpy as np
@@ -619,6 +1037,9 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only):
     from . import joint, spread
 
     parsed = joint.normalize(design, folder)
+    # Only eligible primary runs receive group-zero flags. Keep one export schema.
+    for result in sections.get("pipeline_effects", []):
+        result["zero_group"] = ""
     out = defaultdict(list)
     warnings = []
     statuses = {r["run"]: r["status"] for r in sections["run_status"]}
@@ -630,6 +1051,13 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only):
         rows = [r for r in design if r["dataset"] == d and r["role"] == "choice"]
         if not rows:
             raise ValueError("Each dataset needs primary workflows")
+        early = [
+            r["sample"] for r in sections.get("sampling", []) if r.get("early_decline")
+        ]
+        if early:
+            warnings.append(
+                f"{d} · Quality declines at least 20 bases earlier than typical in: {', '.join(early)}. Review quality_bins.tsv."
+            )
         if len(rows) > 4096:
             raise ValueError("Use at most 4096 main configurations per study.")
         ids = [r["run"] for r in rows]
@@ -656,13 +1084,27 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only):
                     workflow=w,
                     planned=len(idx),
                     finished=sum(statuses[ids[i]] == "finished" for i in idx),
+                    failed=sum(statuses[ids[i]] == "failed" for i in idx),
+                    empty=sum(statuses[ids[i]] == "empty" for i in idx),
                 )
             )
-        if any(statuses[i] != "finished" for i in ids):
+        incomplete = {
+            w
+            for w, idx in groups.items()
+            if any(statuses[ids[i]] != "finished" for i in idx)
+        }
+        if incomplete:
             warnings.append(
-                f"{d} · A main run failed or has an empty sample. The planned comparison is withheld. Review run_status.tsv."
+                f"{d} · Incomplete main grids excluded from shares: {', '.join(sorted(incomplete))}. Completed runs and affected samples remain in run_status.tsv."
             )
-            continue
+            keep = [i for i, r in enumerate(rows) if r["workflow"] not in incomplete]
+            if not keep:
+                continue
+            ids = [ids[i] for i in keep]
+            configs = [configs[i] for i in keep]
+            groups = defaultdict(list)
+            for j, i in enumerate(keep):
+                groups[rows[i]["workflow"]].append(j)
         full = [
             {
                 s: {f: v for f, v in c.items() if v and f not in spread.RESERVED}
@@ -713,16 +1155,68 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only):
                 )
             )
 
-        def add(metric, gram):
-            for r in partition(gram, groups, configs):
-                out["workflow_shares"].append(dict(dataset=d, outcome=metric, **r))
-
+        weights = [1 / len(sizes) / sizes[u] for u in units]
+        pairs, magnitudes = (
+            ({}, {})
+            if d in depth_only
+            else matched_changes(
+                d, ids, configs, groups, full, names, weights, traces or {}, out
+            )
+        )
+        linked = {
+            (r["workflow"], tuple(parsed[r["run"]].items()), r["role"]): r["run"]
+            for r in design
+            if r["dataset"] == d
+        }
+        by_id = {r["run"]: r for r in rows}
+        halves_ids = [
+            [
+                linked.get((by_id[i]["workflow"], tuple(parsed[i].items()), role))
+                for i in ids
+            ]
+            for role in ("half1", "half2")
+        ]
+        unsupported = {
+            w
+            for w, idx in groups.items()
+            if any(
+                statuses.get(h[i]) != "finished"
+                or sorted(matrices[h[i]]["final"]) != names
+                for h in halves_ids
+                for i in idx
+            )
+        }
+        if unsupported:
+            warnings.append(
+                f"{d} · Split controls missing, failed or empty for {', '.join(sorted(unsupported))}. Overall noise unavailable."
+            )
+            unsupported.add("All")
+        controls = []
+        if set(groups) - unsupported:
+            for half in halves_ids:
+                # Equal placeholders preserve array coordinates only. Never report their reference.
+                controls.append(
+                    [
+                        full[i]
+                        if by_id[ids[i]]["workflow"] in unsupported
+                        else {
+                            s: {
+                                f: v
+                                for f, v in x.items()
+                                if f not in spread.RESERVED and v
+                            }
+                            for s, x in matrices[r]["final"].items()
+                        }
+                        for i, r in enumerate(half)
+                    ]
+                )
         for metric in (
             ("depth",)
             if d in depth_only
             else ("counts", "composition", "depth", "richness", "zeros", "detection")
         ):
             gram = np.zeros((len(ids), len(ids)))
+            noise = np.zeros_like(gram) if controls else None
             for s, u in zip(names, units):
                 samples = [x[s] for x in full]
                 universe = (
@@ -730,9 +1224,27 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only):
                     if metric == "zeros"
                     else sorted({f for x in samples for f in x})
                 )
-                g, _ = joint.sample_grams(samples, universe, [], metric)
+                halves = [[v[s] for v in x] for x in controls]
+                if halves and metric not in ("depth", "richness", "zeros"):
+                    universe = sorted(
+                        set(universe) | {f for x in halves for y in x for f in y}
+                    )
+                g, reference = joint.sample_grams(samples, universe, halves, metric)
+                if reference is not None:
+                    noise += reference / (len(sizes) * sizes[u])
                 gram += g / (len(sizes) * sizes[u])
-            add(metric, gram)
+            summarize_grid(
+                d,
+                metric,
+                gram,
+                configs,
+                groups,
+                out,
+                pairs,
+                magnitudes,
+                noise,
+                unsupported,
+            )
         if opts["case"]:
             panel = [r for r in out["taxon_profiles"] if r["dataset"] == d]
             sig = sorted({r["feature"] for r in panel if r["state"] == "significant"})
@@ -758,5 +1270,47 @@ def compare(folder, design, matrices, blocks, opts, sections, depth_only):
                 axis=1,
             ).astype(float)
             x -= x[0].copy()
-            add("findings", (x @ x.T) / 2)
+            for key, matches in pairs.items():
+                magnitudes[key]["findings"] = sum(
+                    int((z[i] != z[j]).sum()) for i, j in matches
+                )
+            missing = set(unsupported)
+            q = {
+                (r["run"], r["feature"]): r["p_adj_bh"]
+                for r in sections["pipeline_effects"]
+                if r["dataset"] == d
+            }
+            controls_encoded = []
+            for half in halves_ids:
+                encoded = np.zeros((len(ids), len(sig), 3))
+                for i, run in enumerate(half):
+                    workflow = by_id[ids[i]]["workflow"]
+                    if workflow in missing:
+                        continue
+                    present = {
+                        f
+                        for c in matrices[run]["final"].values()
+                        for f, n in c.items()
+                        if n
+                    }
+                    for j, f in enumerate(sig):
+                        if f in present and q.get((run, f), "") == "":
+                            missing.update((workflow, "All"))
+                            break
+                        state = 0 if f not in present else 1 + int(q[run, f] < 0.05)
+                        encoded[i, j, state] = 1
+                controls_encoded.append(encoded.reshape(len(ids), -1))
+            delta = (controls_encoded[0] - controls_encoded[1]) / 2
+            summarize_grid(
+                d,
+                "findings",
+                (x @ x.T) / 2,
+                configs,
+                groups,
+                out,
+                pairs,
+                magnitudes,
+                delta @ delta.T,
+                missing,
+            )
     return dict(out), warnings
