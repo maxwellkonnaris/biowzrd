@@ -180,7 +180,7 @@ def sequence_datasets(design, mappings):
     return selected - others
 
 
-def pilot(folder, options, inventory):
+def pilot(folder, options, inventory, traces=None):
     custom = list(records(folder, "choices.tsv", "id step tool setting reason"))
     design, matrices, tracking, mappings, errors, truth = [], {}, [], {}, {}, {}
     primers = None
@@ -264,6 +264,7 @@ def pilot(folder, options, inventory):
                     for s, pairs in raw.items()
                 }
         truth.update({(dataset, s): x for s, x in expected.items()})
+        assignments = {} if traces is not None else None
         for info, mat, history, match, err in amplicons.sweep(
             dataset,
             raw,
@@ -280,8 +281,11 @@ def pilot(folder, options, inventory):
             options["max_mismatch_rate"],
             options["joint"],
             options["max_pipelines"],
+            assignments,
         ):
             run = f"R{len(design) + 1:06d}"
+            if assignments and info["role"] == "choice" and not err:
+                traces[run] = assignments.pop(int(info["background"]))
             design.append(dict(run=run, **info))
             errors[run] = err
             for step, before, after in history:
@@ -754,12 +758,13 @@ def sensitivity(
     if expected and (env != expected["environment"] or hashes != expected["inputs"]):
         raise ValueError("Runtime or inputs changed since the original experiment")
     with tools.workdir(output) as root:
+        traces = {} if joint else None
         if precomputed:
             design, matrices, tracking, mappings, errors = imported(folder, joint)
             truth = {}
         else:
             design, matrices, tracking, mappings, errors, truth = pilot(
-                folder, opts, inventory
+                folder, opts, inventory, traces
             )
         for r in records(folder, "truth.tsv", "dataset sample feature count"):
             profile = truth.setdefault((r["dataset"], r["sample"]), {})
@@ -894,8 +899,14 @@ def sensitivity(
         if joint:
             from .joint import analyze
 
+            for row in design:
+                run = row["run"]
+                if row["dataset"] in align and run in traces:
+                    labels, fragments = traces[run]
+                    traces[run] = ([mappings.get((run, f), f) for f in labels], fragments)
+
             extra, joint_warnings = analyze(
-                folder, design, matrices, blocks, opts, sections, depth_only
+                folder, design, matrices, blocks, opts, sections, depth_only, traces
             )
             sections.update(extra)
         if export_run:

@@ -4,6 +4,7 @@ import hashlib
 import json
 import random
 import subprocess
+from array import array
 from collections import Counter
 from functools import lru_cache
 from importlib.resources import as_file
@@ -179,6 +180,13 @@ def process(pair, step, method, v, rate=0.1):
     return overlap(s, q, r, p, v, 0 if method == "exact overlap" else rate)
 
 
+class Assigned(dict):
+    """Counts with the denoiser's mapping, before downstream projection."""
+
+    clusters = None
+    fragments = None
+
+
 def vsearch(data, method, v, threads):
     pooled = Counter()
     for row in data.values():
@@ -226,7 +234,8 @@ def vsearch(data, method, v, threads):
                         if fields[0] == "S"
                         else seqs[int(fields[9].split(";")[0])]
                     )
-        out = {s: Counter() for s in data}
+        out = Assigned({s: Counter() for s in data})
+        out.clusters = mapping
         for s, row in data.items():
             for f, n in row.items():
                 if f in mapping:
@@ -234,7 +243,7 @@ def vsearch(data, method, v, threads):
         return out
 
 
-def dada2(data, pool, seed, threads, order="random"):
+def dada2(data, pool, seed, threads, order="random", trace=False):
     with TemporaryDirectory() as tmp, as_file(tools.asset("run_dada2.R")) as script:
         d = Path(tmp)
         manifest = []
@@ -259,6 +268,7 @@ def dada2(data, pool, seed, threads, order="random"):
                 f"--seed={seed}",
                 "--chimera=none",
                 f"--order={order}",
+                f"--trace_reads={int(trace)}",
             ],
             cwd=d,
             capture_output=True,
@@ -266,11 +276,20 @@ def dada2(data, pool, seed, threads, order="random"):
         )
         if run.returncode:
             raise ValueError("DADA2: " + run.stderr[-220:].replace(str(d), "<work>"))
-        rows = {s: Counter() for s in data}
+        rows = Assigned({s: Counter() for s in data})
+        if trace:
+            rows.fragments = {s: {} for s in data}
+            for r in tables.rows(d / "assignments.tsv"):
+                s, i = r["sample"], int(r["fragment"])
+                if i in rows.fragments[s] or not 0 <= i < len(data[s]):
+                    raise ValueError("Invalid DADA2 fragment ID")
+                rows.fragments[s][i] = r["target"]
         for r in tables.rows(d / "counts.tsv"):
             for s in data:
                 if int(r[s]):
                     rows[s][r["feature"]] = int(r[s])
+        if trace and any(Counter(rows.fragments[s].values()) != rows[s] for s in data):
+            raise ValueError("DADA2 assignments disagree with the count matrix")
         return rows
 
 
@@ -490,6 +509,32 @@ def read_choices(rows, grid):
     return options, details
 
 
+def fragment_map(raw, prev, indices, inferred, final, mapping):
+    """A negative index marks a correction to another denoised sequence."""
+    labels = {"Lost": 0, "Unassigned": 1}
+    samples = {}
+    for s, pairs in prev.items():
+        codes = array("i", [0]) * len(raw[s])
+        observed = Counter()
+        for i, (index, pair) in enumerate(zip(indices[s], pairs)):
+            seq = pair[0][0].decode()
+            if getattr(inferred, "fragments", None) is not None:
+                target = inferred.fragments[s].get(i)
+            elif getattr(inferred, "clusters", None) is not None:
+                target = inferred.clusters.get(seq)
+            else:
+                target = seq
+            if target not in final[s]:
+                continue
+            observed[target] += 1
+            code = labels.setdefault(mapping.get(target, target), len(labels))
+            codes[index] = -code if target != seq else code
+        if observed != final[s]:
+            raise ValueError("Fragment assignments disagree with the retained counts")
+        samples[s] = codes
+    return list(labels), samples
+
+
 def sweep(
     dataset,
     raw,
@@ -506,6 +551,7 @@ def sweep(
     rate=0.1,
     joint=False,
     max_pipelines=360,
+    traces=None,
 ):
     rng = random.Random(seed)
     paired = len(next(iter(raw.values()))[0]) == 2
@@ -598,41 +644,49 @@ def sweep(
         @lru_cache(maxsize=12)
         def upstream(source, primer, choices):
             if not choices:
-                base = [raw, raw, *halves][source]
+                prev = [raw, raw, *halves][source]
+                indices = {s: range(len(x)) for s, x in prev.items()}
                 if not primers:
-                    return base, []
-                nxt = trim_primers(base, primers, *primer)
-                return nxt, [
+                    return prev, [], indices
+                history = []
+                step = "primers"
+
+                def apply(pair):
+                    values = trim_primers({"s": [pair]}, primers, *primer)["s"]
+                    return values[0] if values else ()
+            else:
+                prev, history, indices = upstream(source, primer, choices[:-1])
+                step = primary[len(choices) - 1]
+
+                def apply(pair):
+                    return process(pair, step, *choices[-1], rate)
+
+            nxt, kept = {}, {}
+            for s, pairs in prev.items():
+                nxt[s], kept[s] = [], array("I")
+                for index, pair in zip(indices[s], pairs):
+                    if result := apply(pair):
+                        nxt[s].append(result)
+                        kept[s].append(index)
+            return (
+                nxt,
+                history
+                + [
                     (
-                        "primers",
-                        {s: len(v) for s, v in base.items()},
+                        step,
+                        {s: len(v) for s, v in prev.items()},
                         {s: len(v) for s, v in nxt.items()},
                     )
-                ]
-            prev, history = upstream(source, primer, choices[:-1])
-            step = primary[len(choices) - 1]
-            nxt = {
-                s: [
-                    result
-                    for pair in pairs
-                    if (result := process(pair, step, *choices[-1], rate))
-                ]
-                for s, pairs in prev.items()
-            }
-            return nxt, history + [
-                (
-                    step,
-                    {s: len(v) for s, v in prev.items()},
-                    {s: len(v) for s, v in nxt.items()},
-                )
-            ]
+                ],
+                kept,
+            )
 
         @lru_cache(maxsize=16)
         def finish(source, primer, choices, order):
-            prev, history = upstream(source, primer, choices[:-1])
+            prev, history, indices = upstream(source, primer, choices[:-1])
             method, v = choices[-1]
             result = (
-                dada2(prev, v, seed, threads, order)
+                dada2(prev, v, seed, threads, order, traces is not None and source == 0)
                 if method == "DADA2"
                 else evaluate(prev, method, v, threads, seed)
             )
@@ -734,6 +788,7 @@ def sweep(
                     )
                 else:
                     immediate = final
+                inferred = final
                 for stage in ("chimera", "offtarget"):
                     before = {s: sum(r.values()) for s, r in final.items()}
                     if stage == "chimera" and plan[stage][1]:
@@ -762,6 +817,11 @@ def sweep(
                 ref = databases[plan["database"][0]] if databases else reference
                 strict = plan["classifier"][0] == "exact match"
                 output, mapping = project(final, ref, strict)
+                if traces is not None and role == "choice":
+                    prev, _, indices = upstream(source, plan["primers"], choices[:-1])
+                    traces[context] = fragment_map(
+                        raw, prev, indices, inferred, final, mapping
+                    )
                 direct, early = ({}, {}) if joint else project(immediate, ref, strict)
                 if ref:
                     before = {s: sum(r.values()) for s, r in final.items()}

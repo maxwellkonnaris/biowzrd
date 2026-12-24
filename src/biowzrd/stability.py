@@ -157,7 +157,7 @@ def classification(result):
     return (effect, (int(effect > 0) - int(effect < 0)) if q < 0.05 else 0)
 
 
-def finding_resamples(folder, d, ids, matrices, shared, opts):
+def finding_resamples(folder, d, ids, matrices, shared, opts, include_absent=False):
     """Refit on the same biological resample in every pipeline."""
     import random
 
@@ -189,7 +189,7 @@ def finding_resamples(folder, d, ids, matrices, shared, opts):
             covered.intersection_update(
                 f for s in set(sampled) for f, n in x[s].items() if n
             )
-        if len(covered) < len(shared):
+        if not include_absent and len(covered) < len(shared):
             yield len(covered), None
             continue
         names = [f"S{i}" for i in range(len(sampled))]
@@ -227,6 +227,10 @@ def finding_resamples(folder, d, ids, matrices, shared, opts):
                         if (c := classification(r)) is not None
                     }
                 )
+                if include_absent:
+                    fits[-1].update(
+                        {f: (None, None) for f in set(shared) - set(features)}
+                    )
             except ValueError:
                 fits.append({})
         yield len(covered), fits
@@ -251,9 +255,17 @@ def finding_changes(d, ids, configs, fits, matched, halves):
                 run_b=ids[j],
                 option_a=" · ".join(configs[i][step]),
                 option_b=" · ".join(configs[j][step]),
-                call_a=a,
-                call_b=b,
-                change="reverses" if a * b < 0 else "appears" if b else "disappears",
+                call_a="not detected" if a is None else a,
+                call_b="not detected" if b is None else b,
+                change="gained detection"
+                if a is None
+                else "lost detection"
+                if b is None
+                else "reverses"
+                if a * b < 0
+                else "appears"
+                if b
+                else "disappears",
                 split_disagreements=sum(split),
                 split_comparisons=len(split),
             )

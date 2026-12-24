@@ -326,11 +326,12 @@ def summarize(
     )
 
 
-def joint_basis(configs):
+def joint_basis(configs, weights=None):
     """Orthogonal method and nested setting contrasts on observed pipelines."""
     import numpy as np
 
     n = len(configs)
+    w = np.ones(n) if weights is None else np.asarray(weights) * n
     columns, labels = [], []
     rank = 0
     for step in sorted(configs[0]):
@@ -341,19 +342,19 @@ def joint_basis(configs):
         rank += len(options) - 1
         for method in sorted({m for m, _ in levels}):
             mask = np.array([m == method for m, v in levels], float)
-            size = mask.sum()
-            if size < n:
+            size = w @ mask
+            if len({m for m, _ in levels}) > 1:
                 columns.append((mask - size / n) / math.sqrt(size))
                 labels.append((step, "method"))
             variants = [v for m, v in options if m == method]
             if len(variants) > 1:
                 for value in variants:
                     x = np.array([p == (method, value) for p in levels], float)
-                    columns.append((x - mask * x.sum() / size) / math.sqrt(x.sum()))
+                    columns.append((x - mask * (w @ x) / size) / math.sqrt(w @ x))
                     labels.append((step, "parameter"))
     if not columns or rank >= n:
         return None
-    x = np.stack(columns, axis=1)
+    x = np.stack(columns, axis=1) * np.sqrt(w[:, None])
     # Symmetric orthogonalization shares overlap without privileging column order.
     eig, v = np.linalg.eigh(x.T @ x)
     keep = eig > 1e-10
@@ -362,16 +363,20 @@ def joint_basis(configs):
     b = x @ (v[:, keep] / np.sqrt(eig[keep])) @ v[:, keep].T
     groups = list(dict.fromkeys(labels))
     pool = np.array([[float(key == k) for k in groups] for key in labels])
-    return b, pool, groups + [("combined", "combination")], rank
+    return b * np.sqrt(w[:, None]), pool, groups + [("combined", "combination")], rank
 
 
-def joint_energy(gram, basis):
+def joint_energy(gram, basis, weights=None):
     """Sum of variances over coordinates, partitioned in squared outcome units."""
     import numpy as np
 
     n = len(gram)
     b, pool, _, _ = basis
-    total = (np.trace(gram) - gram.sum() / n) / n
+    total = (
+        (np.trace(gram) - gram.sum() / n) / n
+        if weights is None
+        else weights @ gram.diagonal() - weights @ gram @ weights
+    )
     if total <= np.finfo(float).eps * max(1, n) * abs(np.trace(gram)) / n:
         return np.zeros(pool.shape[1] + 1)
     projected = np.einsum("ij,ij->j", b, gram @ b) @ pool / n
@@ -432,3 +437,60 @@ def share_table(dataset, outcome, basis, energy, noise, resamples):
             if outcome in ("zeros", "richness", "detection", "findings", "effects")
             else "full-depth approximation",
         )
+
+
+def chance_adjusted(configs, basis, energy):
+    """Estimate chance projection from leftover variance on a partial grid."""
+    import numpy as np
+
+    n = len(configs)
+    df = n - 1 - basis[3]
+    if df <= 0 or math.prod(len({c[k] for c in configs}) for k in configs[0]) == n:
+        return energy
+    ranks = []
+    for step, kind in basis[2][:-1]:
+        levels = {c[step] for c in configs}
+        methods = len({m for m, _ in levels})
+        ranks.append(methods - 1 if kind == "method" else len(levels) - methods)
+    adjusted = energy.copy()
+    adjusted[:-1] = np.maximum(0, energy[:-1] - energy[-1] * np.array(ranks) / df)
+    adjusted[-1] = max(0, energy.sum() - adjusted[:-1].sum())
+    return adjusted
+
+
+def rectangles(configs, gram):
+    """Compare two choices at each of two steps with all other options fixed."""
+    from itertools import combinations
+
+    import numpy as np
+
+    levels = {k: {c[k] for c in configs} for k in configs[0]}
+    for a, b in combinations(sorted(k for k, v in levels.items() if len(v) > 1), 2):
+        cells = defaultdict(lambda: defaultdict(dict))
+        for i, c in enumerate(configs):
+            cells[tuple(c[k] for k in sorted(c) if k not in (a, b))][c[a]][c[b]] = i
+        count = 0
+        squares = 0.0
+        for rows in cells.values():
+            for x, y in combinations(rows.values(), 2):
+                for u, v in combinations(sorted(x.keys() & y.keys()), 2):
+                    i, j, k, l = x[u], x[v], y[u], y[v]
+                    value = (
+                        gram[i, i]
+                        + gram[j, j]
+                        + gram[k, k]
+                        + gram[l, l]
+                        + 2
+                        * (
+                            gram[i, l]
+                            + gram[j, k]
+                            - gram[i, j]
+                            - gram[k, l]
+                            - gram[i, k]
+                            - gram[j, l]
+                        )
+                    )
+                    squares += max(0, float(value))
+                    count += 1
+        if count:
+            yield a, b, count, float(np.sqrt(squares / count))

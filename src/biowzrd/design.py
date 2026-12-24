@@ -3,21 +3,22 @@
 import json
 import math
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from . import reads, reports, tables, tools
 from .sensitivity import catalog
 
 
 def configurations(options, compatible, seed, limit):
-    """Visit combinations in a seeded random order without replacement."""
+    """Enumerate feasible designs or balance a seeded pool of distinct neighbors."""
     if not 2 <= limit <= 4096:
         raise ValueError("Choose --max-pipelines between 2 and 4096")
     size = math.prod(map(len, options.values()))
     if size > 2**63 - 1:
         raise ValueError("Reduce the number of grid options")
     rng = random.Random(seed)
-    plans = []
+    plans = {}
+    capacity = max(limit + 1, min(8192, max(512, limit * 12)))
     # A lazy Fisher-Yates shuffle avoids materializing a large product.
     moved = {}
     for i in range(min(size, 250000)):
@@ -30,8 +31,8 @@ def configurations(options, compatible, seed, limit):
             value, k = divmod(value, len(levels))
             plan[name] = levels[k]
         if compatible(plan):
-            plans.append((index, plan))
-            if len(plans) == limit:
+            plans[index] = plan
+            if len(plans) >= capacity:
                 break
     else:
         if size > 250000:
@@ -40,7 +41,94 @@ def configurations(options, compatible, seed, limit):
             )
     if len(plans) < 2:
         raise ValueError("At least two compatible pipelines are required")
-    return [plan for _, plan in sorted(plans)]
+    if len(plans) <= limit:
+        return [plans[i] for i in sorted(plans)]
+    widths = list(map(len, options.values()))
+    strides = [math.prod(widths[:k]) for k in range(len(widths))]
+
+    def digits(i):
+        return tuple((i // s) % w for w, s in zip(widths, strides))
+
+    # Add nearby alternatives when the product dwarfs the candidate pool.
+    if size > capacity:
+        for i in list(plans)[: min(limit, 512)]:
+            for k, (name, levels) in enumerate(options.items()):
+                old = digits(i)[k]
+                alt = rng.randrange(len(levels))
+                j = i + (alt - old) * strides[k]
+                candidate = {**plans[i], name: levels[alt]}
+                if j not in plans and compatible(candidate):
+                    plans[j] = candidate
+    levels = {i: digits(i) for i in plans}
+    counts = [Counter() for _ in widths]
+    matches = Counter()
+    picked = set()
+
+    def neighbors(key):
+        return [key[:k] + (-1,) + key[k + 1 :] for k in range(len(widths))]
+
+    from itertools import combinations
+
+    pair_counts = Counter()
+
+    def crossed(key):
+        return combinations(enumerate(key), 2)
+
+    coverage = Counter()
+
+    def score(i):
+        key = levels[i]
+        imbalance = sum(c[v] for c, v in zip(counts, key))
+        return (
+            imbalance
+            + 0.18 * sum(pair_counts[x] for x in crossed(key))
+            - 1.1
+            * min(
+                4,
+                sum(
+                    matches[x] * (1 + 1.5 / (1 + coverage[k]))
+                    for k, x in enumerate(neighbors(key))
+                ),
+            )
+        )
+
+    candidates = list(plans)
+    for _ in range(limit):
+        pool = candidates if len(candidates) <= 800 else rng.sample(candidates, 800)
+        i = min(pool, key=score)
+        candidates.remove(i)
+        picked.add(i)
+        for k, x in enumerate(neighbors(levels[i])):
+            coverage[k] += matches[x]
+        matches.update(neighbors(levels[i]))
+        pair_counts.update(crossed(levels[i]))
+        for c, v in zip(counts, levels[i]):
+            c[v] += 1
+    # Swap only one setting at a time to repair marginal imbalance.
+    for k, (width, stride, c) in enumerate(zip(widths, strides, counts)):
+        for _ in range(limit):
+            lo = min(range(width), key=lambda v: c[v])
+            hi = max(range(width), key=lambda v: c[v])
+            if c[hi] - c[lo] <= 1:
+                break
+            swaps = [
+                (i, i + (lo - hi) * stride)
+                for i in sorted(picked)
+                if levels[i][k] == hi
+            ]
+            feasible = [(i, j) for i, j in swaps if j in plans and j not in picked]
+            if not feasible:
+                break
+            i, j = min(feasible, key=lambda pair: score(pair[1]) - score(pair[0]))
+            picked.remove(i)
+            picked.add(j)
+            matches.subtract(neighbors(levels[i]))
+            pair_counts.subtract(crossed(levels[i]))
+            pair_counts.update(crossed(levels[j]))
+            matches.update(neighbors(levels[j]))
+            c[hi] -= 1
+            c[lo] += 1
+    return [plans[i] for i in sorted(picked)]
 
 
 def plan(

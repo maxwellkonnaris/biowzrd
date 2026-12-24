@@ -4,7 +4,7 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                       use = "auto", trunc = 0, reverse_trunc = 0, max_ee = 10,
                       pool = "independent", chimera = "consensus", seed = 100,
                       learn_bases = 1e8, order = "random", min_overlap = 12,
-                      mismatches = 0, bootstrap = 50, rank = "Genus") {
+                      mismatches = 0, bootstrap = 50, rank = "Genus", trace_reads = 0) {
   if (!grepl("^[[:alnum:]][[:alnum:]_.-]*$", biop)) stop("Invalid project identifier")
   if (threads < 1 || max_ee <= 0 || bootstrap > 100) stop("Invalid DADA2 settings")
   sep <- if (grepl("\t", readLines(inputfile, n = 1L))) "\t" else ","
@@ -49,6 +49,19 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   }
   f <- infer(filt)
   samples <- f$fit
+  if (trace_reads == 1) {
+    if (reverse || chimera != "none") stop("Read tracing requires forward input before chimera removal")
+    assignments <- lapply(seq_along(ids), function(i) {
+      fit <- f$fit[[i]]
+      read_id <- as.character(ShortRead::id(ShortRead::readFastq(filt[i])))
+      target <- fit$map[f$derep[[i]]$map]
+      if (length(target) != length(read_id) || anyDuplicated(read_id)) stop("Invalid read map")
+      keep <- !is.na(target) & target > 0
+      data.frame(sample = ids[i], fragment = read_id[keep], target = fit$sequence[target[keep]])
+    })
+    write.table(do.call(rbind, assignments), file.path(outdir, "assignments.tsv"),
+                sep = "\t", row.names = FALSE, quote = FALSE)
+  }
   if (reverse) {
     r <- infer(rev)
     samples <- Map(function(a,b,c,d) dada2::mergePairs(a,b,c,d, minOverlap = min_overlap,

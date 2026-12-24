@@ -147,6 +147,11 @@ def partition(
 ):
     import numpy as np
 
+    partial = math.prod(len({c[k] for c in configs}) for k in configs[0]) != len(
+        configs
+    )
+    retained = {}
+    store_matrices = partial and refits is None
     energies = defaultdict(list)
     gram = noise = None
     complete = True
@@ -160,9 +165,17 @@ def partition(
             return
         n += 1
         energies[unit].append(spread.joint_energy(x, basis))
+        if store_matrices:
+            if unit not in retained and (len(retained) + 1) * x.nbytes > 128 * 1024**2:
+                retained.clear()
+                store_matrices = False
+            elif unit not in retained:
+                retained[unit] = np.zeros_like(x, dtype=float)
+            if store_matrices:
+                retained[unit] += x * weight
         if gram is None:
-            gram = np.zeros_like(x)
-            noise = np.zeros_like(x)
+            gram = np.zeros_like(x, dtype=float)
+            noise = np.zeros_like(x, dtype=float)
         gram += weight * x
         if control is None:
             complete = False
@@ -170,18 +183,66 @@ def partition(
             noise += weight * control
     if not n:
         return
-    mean = spread.joint_energy(gram, basis)
+    raw = spread.joint_energy(gram, basis)
+    mean = spread.chance_adjusted(configs, basis, raw)
     reference = spread.joint_energy(noise, basis) if complete else None
+    for a, b, count, strength in spread.rectangles(configs, gram):
+        out["interactions"].append(
+            dict(
+                dataset=d,
+                outcome=metric,
+                step_a=a,
+                step_b=b,
+                matched_rectangles=count,
+                rms_difference_of_differences=strength,
+            )
+        )
     samples = []
+    rng = np.random.default_rng(seed)
+
+    def resample(matrix):
+        if matrix is None:
+            return np.zeros_like(raw)
+        if not partial:
+            return spread.joint_energy(matrix, basis)
+        w = rng.dirichlet(np.ones(len(configs)))
+        boot = spread.joint_basis(configs, w)
+        if boot is None:
+            return np.zeros_like(raw)
+        value = spread.joint_energy(matrix, boot, w)
+        return spread.chance_adjusted(configs, boot, value)
+
     if refits is not None:
-        samples = refits
+        samples = [resample(g) for g in refits]
     elif len(energies) >= 6 and draws >= 20:
-        unit_values = np.stack([np.mean(x, axis=0) for x in energies.values()])
-        rng = np.random.default_rng(seed)
-        samples = unit_values[
-            rng.integers(len(unit_values), size=(draws, len(unit_values)))
-        ].mean(axis=1)
+        units = np.stack([np.mean(x, axis=0) for x in energies.values()])
+        if partial:
+            if retained:
+                matrices = np.stack([g for g in retained.values()])
+                for _ in range(draws):
+                    freq = rng.multinomial(
+                        len(units), np.full(len(units), 1 / len(units))
+                    )
+                    samples.append(resample(np.einsum("i,ijk->jk", freq, matrices)))
+            else:
+                warnings.append(
+                    f"{d} · {metric} intervals withheld because the pipeline resampling matrices exceed 128 MiB."
+                )
+        else:
+            samples = units[rng.integers(len(units), size=(draws, len(units)))].mean(
+                axis=1
+            )
     table = list(spread.share_table(d, metric, basis, mean, reference, samples))
+    for i, row in enumerate(table):
+        row.update(
+            raw_share_pct=float(100 * raw[i] / raw.sum()) if raw.sum() else "",
+            chance_removed_pp=float(100 * max(0, raw[i] - mean[i]) / raw.sum())
+            if raw.sum()
+            else "",
+            interval_scope="biological units and pipeline weights"
+            if partial
+            else "biological units",
+        )
     out["shares_" + metric].extend(table)
     top = spread.leader(basis, mean)
     changed = []
@@ -189,6 +250,7 @@ def partition(
         score = winner = ""
         if sub:
             subset = spread.joint_energy(gram[np.ix_(keep, keep)], sub)
+            subset = spread.chance_adjusted([configs[i] for i in keep], sub, subset)
             winner = spread.leader(sub, subset)
             pct = spread.shares(subset)
             for i, (key, component) in enumerate(sub[2]):
@@ -257,8 +319,50 @@ def option_text(level):
     return f"{level[0]} · {level[1]}"
 
 
+def trace_zero(traces, run_a, run_b, sample, missing, step):
+    """Compare the same fragment IDs. No inference from library size."""
+    routes = defaultdict(Counter)
+    if run_a in traces and run_b in traces and missing:
+        la, a = traces[run_a]
+        lb, b = traces[run_b]
+        if len(a[sample]) != len(b[sample]):
+            raise ValueError("Different fragment sets in matched pipelines")
+        for i, j in zip(a[sample], b[sample]):
+            f = la[abs(i)]
+            if f not in missing:
+                continue
+            target = lb[abs(j)]
+            fate = (
+                "removed"
+                if target == "Lost"
+                else "unassigned"
+                if target == "Unassigned"
+                else "merged"
+                if j < 0 and step in ("denoising", "errors")
+                else "reassigned"
+            )
+            routes[f][fate, target] += 1
+    for f, n in missing.items():
+        if not routes[f]:
+            routes[f]["unknown", ""] = n
+        if sum(routes[f].values()) != n:
+            raise ValueError("Fragment trace does not match feature counts")
+    return routes
+
+
 def diagnostics(
-    d, ids, configs, full, features, names, groups, tracking, accuracy, out, matched
+    d,
+    ids,
+    configs,
+    full,
+    features,
+    names,
+    groups,
+    tracking,
+    accuracy,
+    out,
+    matched,
+    traces,
 ):
     by_run = defaultdict(list)
     for r in tracking:
@@ -268,11 +372,48 @@ def diagnostics(
         if r["stage"] == "final":
             truth[r["run"]][r["sample"]] = r["truth_distance"]
     zeros = defaultdict(Counter)
+    routes = Counter()
     support = Counter()
     changes = defaultdict(Counter)
     pairs = Counter()
     truth_deltas = defaultdict(list)
+    sizes = defaultdict(list)
+    moved = defaultdict(list)
+    # Run-local trace codes use different labels. Reindex onto shared coordinates.
+    import numpy as np
+
+    codes = {f: i for i, f in enumerate(features, 1)}
+    translation = {
+        run: np.array([codes.get(f, 0) for f in traces[run][0]], dtype=np.int32)
+        for run in ids
+        if run in traces
+    }
+
+    def assigned(run, sample):
+        return translation[run][np.abs(np.asarray(traces[run][1][sample]))]
+
+    original = {}
+    for run in ids:
+        for r in by_run[run]:
+            original.setdefault((run, r["sample"]), r["reads_in"])
     for step, i, j in matched:
+        kind = "method" if configs[i][step][0] != configs[j][step][0] else "parameter"
+        for s in names:
+            x, y = full[i][s], full[j][s]
+            nx, ny = sum(x.values()), sum(y.values())
+            if nx and ny:
+                tv = 50 * sum(
+                    abs(x.get(f, 0) / nx - y.get(f, 0) / ny)
+                    for f in x.keys() | y.keys()
+                )
+                sizes[step, kind].append(((nx + ny) / 2, tv, len(x.keys() ^ y.keys())))
+                if ids[i] in translation and ids[j] in translation:
+                    a, b = assigned(ids[i], s), assigned(ids[j], s)
+                    if len(a) != len(b):
+                        raise ValueError("Mismatched fragment sets")
+                    moved[step, kind].append(
+                        100 * float(np.mean((a > 0) & (b > 0) & (a != b)))
+                    )
         for a, b in ((i, j), (j, i)):
             key = (step, configs[a][step], configs[b][step])
             for s in names:
@@ -285,11 +426,46 @@ def diagnostics(
                 delta = changes[key]
                 delta.update(x)
                 delta.subtract(y)
-                for f, n in x.items():
-                    if n >= 10:
-                        support[key] += 1
-                        if not y.get(f, 0):
-                            zeros[key][s, f] += 1
+                missing = {f: n for f, n in x.items() if not y.get(f)}
+                support[key] += sum(n >= 10 for n in x.values())
+                for f, paths in trace_zero(
+                    traces, ids[a], ids[b], s, missing, step
+                ).items():
+                    fates = Counter()
+                    for (fate, target), n in paths.items():
+                        fates[fate] += n
+                        routes[key, s, f, fate, target] += n
+                    if x[f] >= 10:
+                        reason = next(iter(fates)) if len(fates) == 1 else "mixed"
+                        zeros[key][s, f, reason] += 1
+    for (step, kind), data in sizes.items():
+        kept, movement, taxa = map(fmean, zip(*data))
+        out["matched_magnitudes"].append(
+            dict(
+                dataset=d,
+                step=step,
+                component=kind,
+                mean_reads_kept=kept,
+                reads_moved_pct=fmean(moved[step, kind]) if moved[step, kind] else "",
+                composition_moved_pct=movement,
+                detections_changed=taxa,
+                matched_samples=len(data),
+            )
+        )
+    for ((step, a, b), sample, f, fate, target), n in routes.items():
+        out["read_fates"].append(
+            dict(
+                dataset=d,
+                step=step,
+                option_a=option_text(a),
+                option_b=option_text(b),
+                sample=sample,
+                feature=f,
+                fate=fate,
+                destination=target,
+                reads=n,
+            )
+        )
     for key, delta in changes.items():
         step, a, b = key
         for f, n in sorted(delta.items(), key=lambda t: (-t[1], t[0])):
@@ -322,12 +498,37 @@ def diagnostics(
             dataset=d, step=step, present_in=option_text(a), zero_in=option_text(b)
         )
         lost = sum(zeros[key].values())
+        reasons = Counter()
+        for (_, _, reason), count in zeros[key].items():
+            reasons[reason] += count
+        base.update(
+            {
+                reason: reasons[reason]
+                for reason in (
+                    "merged",
+                    "removed",
+                    "reassigned",
+                    "unassigned",
+                    "mixed",
+                    "unknown",
+                )
+            }
+        )
         out["zero_rates"].append(
             dict(**base, events=lost, opportunities=n, percent=100 * lost / n)
         )
-        for (s, f), count in sorted(zeros[key].items()):
+        for (s, f, reason), count in sorted(zeros[key].items()):
             out["processing_zeros"].append(
-                dict(**base, sample=s, feature=f, events=count)
+                dict(
+                    dataset=d,
+                    step=step,
+                    present_in=option_text(a),
+                    zero_in=option_text(b),
+                    sample=s,
+                    feature=f,
+                    reason=reason,
+                    events=count,
+                )
             )
     for step in sorted(configs[0]):
         options = sorted({c[step] for c in configs})
@@ -338,12 +539,18 @@ def diagnostics(
             base = dict(dataset=d, step=step, method=level[0], setting=level[1])
             profiles = [full[i][s] for i in indices for s in names]
             richness = [len(x) for x in profiles]
+            denominators = [original.get((ids[i], s)) for i in indices for s in names]
             errors = [e for i in indices for e in truth[ids[i]].values()]
             out["option_metrics"].append(
                 dict(
                     **base,
                     pipelines=len(indices),
                     assigned=fmean(sum(x.values()) for x in profiles),
+                    kept_pct=100
+                    * sum(sum(x.values()) for x in profiles)
+                    / sum(denominators)
+                    if all(denominators)
+                    else "",
                     detected=fmean(richness),
                     zeros=len(features) - fmean(richness),
                     truth_distance=fmean(errors) if errors else "",
@@ -397,6 +604,73 @@ def diagnostics(
                 )
 
 
+def profiles(d, ids, full, features, groups, sections, out, case):
+    """Keep all full-run features. A failed test never implies nondetection."""
+    results = {
+        (r["run"], r["feature"]): r
+        for r in sections.get("pipeline_effects", [])
+        if r["dataset"] == d and r["role"] == "choice"
+    }
+    seen = defaultdict(dict)
+    totals = []
+    for run, counts in zip(ids, full):
+        total = Counter()
+        by_group = defaultdict(Counter)
+        for sample, row in counts.items():
+            total.update(row)
+            group = groups.get((d, sample))
+            if group:
+                by_group[group].update(row)
+                for f in row:
+                    seen[group].setdefault(f, run)
+        totals.append((total, by_group))
+    for run, (total, by_group) in zip(ids, totals):
+        for f in features:
+            result = results.get((run, f), {})
+            effect = result.get("mean_log2_effect", "")
+            q = result.get("p_adj_bh", "")
+            state = (
+                "not detected"
+                if not total[f]
+                else "detected"
+                if not case
+                else "test unavailable"
+                if q == ""
+                else "significant"
+                if q < 0.05
+                else "not significant"
+            )
+            flags = [g for g, row in by_group.items() if not row[f] and f in seen[g]]
+            flag = ", ".join(flags)
+            if result:
+                result["zero_group"] = flag
+            if flags:
+                out["group_zeros"].append(
+                    dict(
+                        dataset=d,
+                        feature=f,
+                        run=run,
+                        zero_group=flag,
+                        present_elsewhere=", ".join(seen[g][f] for g in flags),
+                        state=state,
+                        log2_effect=effect,
+                        q=q,
+                    )
+                )
+            out["taxon_profiles"].append(
+                dict(
+                    dataset=d,
+                    feature=f,
+                    run=run,
+                    reads=total[f],
+                    state=state,
+                    zero_group=flag,
+                    log2_effect=effect,
+                    q=q,
+                )
+            )
+
+
 def findings(
     folder,
     d,
@@ -411,6 +685,7 @@ def findings(
     sections,
     out,
     warnings,
+    features,
 ):
     import numpy as np
 
@@ -420,98 +695,106 @@ def findings(
     for r in sections["pipeline_effects"]:
         if r["dataset"] == d and (v := stability.classification(r)) is not None:
             lookup[r["run"]][r["feature"]] = v
-    fits = [lookup[run] for run in ids]
-    halves = [[lookup[r] for r in h] for h in controls] if controls else []
+
+    def fits_for(runs):
+        fits = []
+        for run in runs:
+            present = {
+                f
+                for counts in matrices[run]["final"].values()
+                for f, n in counts.items()
+                if n and f not in spread.RESERVED
+            }
+            fits.append(
+                {
+                    **lookup[run],
+                    **{f: (None, None) for f in features if f not in present},
+                }
+            )
+        return fits
+
+    fits = fits_for(ids)
+    halves = [fits_for(h) for h in controls]
     out["finding_changes"].extend(
         stability.finding_changes(d, ids, configs, fits, matched, halves)
     )
-    shared = sorted(set.intersection(*(set(x) for x in fits)))
-    if not shared:
-        warnings.append(
-            f"{d} · No feature was testable in all choices. Only matched comparisons are available."
-        )
-        return
-    original = len(shared)
-    supported = (
-        sorted(set(shared).intersection(*(r.keys() for h in halves for r in h)))
-        if halves
-        else []
-    )
-    if supported:
-        shared = supported
-        if len(shared) < original:
-            warnings.append(
-                f"{d} · Finding shares use {len(shared)} of {original} common features tested in every half. See finding_changes.tsv for all matched full-run changes."
-            )
+    common = sorted(set.intersection(*(set(lookup[i]) for i in ids)))
     out["finding_coverage"].append(
         dict(
             dataset=d,
-            common_features=original,
-            share_features=len(shared),
-            tested_union=len(set.union(*(set(x) for x in fits))),
-            pipelines=len(fits),
+            common_features=len(common),
+            share_features=len(features),
+            tested_union=len(set.union(*(set(lookup[i]) for i in ids))),
+            pipelines=len(ids),
+            significant_features=len(
+                {f for i in ids for f, (_, v) in lookup[i].items() if v}
+            ),
+            unavailable=sum(len(set(features) - r.keys()) for r in fits),
         )
     )
 
-    def values(rows):
-        if not all(r.keys() >= set(shared) for r in rows):
+    def encode(rows, metric, panel):
+        if rows is None or not all(set(panel) <= row.keys() for row in rows):
             return None
-        return np.array([[r[f] for f in shared] for r in rows], float)
+        if metric == "effects":
+            if any(row[f][0] is None for row in rows for f in panel):
+                return None
+            return np.array([[row[f][0] for f in panel] for row in rows], float)[
+                :, :, None
+            ]
+        # Equal squared distance for every change between nominal states.
+        codes = [
+            [0 if row[f][1] is None else 1 + int(bool(row[f][1])) for f in panel]
+            for row in rows
+        ]
+        return np.eye(3)[codes] / math.sqrt(2)
 
-    y = values(fits)
-    noise = None
-    if halves:
-        a, b = map(values, halves)
-        if a is not None and b is not None:
-            noise = (a - b) / math.sqrt(2)
-    if noise is None:
-        warnings.append(
-            f"{d} · Half-depth ALDEx3 comparisons are incomplete. No pooled finding noise estimate."
-        )
+    def gram(y):
+        z = (y - y[:1]).reshape(len(ids), -1)
+        return z @ z.T
 
-    def gram(y, k):
-        a = y[:, :, k] - y[:1, :, k]
-        return a @ a.T
-
-    draws = [[], []]
-    if not opts["finding_draws"]:
-        warnings.append(
-            f"{d} · Finding intervals unavailable. Set --finding-draws to refit ALDEx3 on biological resamples."
-        )
+    panels = {"findings": features, "effects": common}
+    draws = defaultdict(list)
     if opts["finding_draws"]:
-        missing = 0
-        for draw, (covered, trial) in enumerate(
-            stability.finding_resamples(folder, d, ids, matrices, shared, opts), 1
+        for i, (covered, trial) in enumerate(
+            stability.finding_resamples(
+                folder, d, ids, matrices, features, opts, include_absent=True
+            ),
+            1,
         ):
-            sample = values(trial) if trial is not None else None
-            missing += int(sample is None)
+            status = {}
+            for metric, panel in panels.items():
+                y = encode(trial, metric, panel) if panel else None
+                status[metric] = "refitted" if y is not None else "unavailable"
+                draws[metric].append(gram(y) if y is not None else None)
             out["finding_bootstrap"].append(
                 dict(
                     dataset=d,
-                    draw=draw,
-                    required=len(shared),
+                    draw=i,
+                    required=len(features),
                     present_in_all=covered,
-                    status="incomplete panel"
-                    if trial is None
-                    else "untestable fit"
-                    if sample is None
-                    else "refitted",
+                    **status,
                 )
             )
-            for k in (0, 1):
-                draws[k].append(
-                    spread.joint_energy(gram(sample, k), basis)
-                    if sample is not None
-                    else np.zeros(len(basis[2]))
-                )
-        if missing:
+    else:
+        warnings.append(
+            f"{d} · Finding intervals need --finding-draws to refit ALDEx3 on resampled biological units."
+        )
+    for metric, panel in panels.items():
+        y = encode(fits, metric, panel) if panel else None
+        if y is None:
             warnings.append(
-                f"{d} · Finding intervals lost {missing} of {len(draws[0])} draws because the fixed panel could not be tested. See finding_bootstrap.tsv."
+                f"{d} · {metric} shares unavailable. Some detected features lack valid tests or there is no common effect panel."
             )
-    for k, metric in enumerate(("effects", "findings")):
-        obs = [
-            ("contrast", gram(y, k), gram(noise, k) if noise is not None else None, 1)
-        ]
+            continue
+        noise = None
+        if halves:
+            a, b = (encode(h, metric, panel) for h in halves)
+            if a is not None and b is not None:
+                noise = (a - b) / math.sqrt(2)
+        if noise is None:
+            warnings.append(f"{d} · {metric} split estimate unavailable on this panel.")
+        obs = [("contrast", gram(y), gram(noise) if noise is not None else None, 1)]
         partition(
             d,
             metric,
@@ -523,33 +806,33 @@ def findings(
             opts["draws"],
             out,
             warnings,
-            draws[k],
+            draws[metric],
         )
-        for j, feature in enumerate(shared):
-            v = y[:, j, k]
-            if np.ptp(v) == 0:
+        for j, f in enumerate(panel):
+            z = y[:, j]
+            if np.all(z == z[0]):
                 continue
-            energy = spread.joint_energy(np.outer(v, v), basis)
-            split = ""
-            if halves and all(feature in r for h in halves for r in h):
-                diff = np.array(
-                    [a[feature][k] - b[feature][k] for a, b in zip(*halves)]
-                )
-                split = float(diff.var() / 2)
+            energy = spread.chance_adjusted(
+                configs, basis, spread.joint_energy(z @ z.T, basis)
+            )
             out["feature_findings"].append(
                 dict(
                     dataset=d,
-                    feature=feature,
+                    feature=f,
                     outcome=metric,
                     top_step=spread.leader(basis, energy),
                     variance=float(sum(energy)),
-                    half_depth_variance=split,
+                    half_depth_variance=float(noise[:, j].var(axis=0).sum())
+                    if noise is not None
+                    else "",
                 )
             )
 
 
-def analyze(folder, design, matrices, blocks, opts, sections, depth_only):
+def analyze(folder, design, matrices, blocks, opts, sections, depth_only, traces=None):
     configs_by_run = normalize(design, folder)
+    for result in sections.get("pipeline_effects", []):
+        result["zero_group"] = ""
     out = defaultdict(list)
     warnings = []
     groups = {}
@@ -646,6 +929,7 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only):
                 )
         matched = list(contrasts(configs))
         if d not in depth_only:
+            profiles(d, ids, full, features, groups, sections, out, opts["case"])
             diagnostics(
                 d,
                 ids,
@@ -658,6 +942,7 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only):
                 sections["truth_comparison"],
                 out,
                 matched,
+                traces or {},
             )
         size = math.prod(len({c[k] for c in configs}) for k in configs[0])
         if not matched:
@@ -740,7 +1025,25 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only):
                 sections,
                 out,
                 warnings,
+                features,
             )
+    magnitudes = {
+        (r["dataset"], r["step"], r["component"]): r for r in out["matched_magnitudes"]
+    }
+    for name, rows in out.items():
+        if name.startswith("shares_"):
+            for row in rows:
+                values = magnitudes.get(
+                    (row["dataset"], row["step"], row["component"]), {}
+                )
+                for field in (
+                    "mean_reads_kept",
+                    "reads_moved_pct",
+                    "composition_moved_pct",
+                    "detections_changed",
+                    "matched_samples",
+                ):
+                    row[field] = values.get(field, "")
     return dict(out), warnings
 
 
@@ -749,6 +1052,29 @@ def report(root, summary, opts, sections):
 
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
     detail = {"datasets": sorted({r["dataset"] for r in sections["design"]})}
+    # Store each feature name once, including features beyond table previews.
+    lookup = defaultdict(dict)
+    for r in sections.get("taxon_profiles", []):
+        panel = lookup[r["dataset"]].setdefault(r["feature"], [[], []])
+        panel[0].append(
+            [r[k] for k in ("run", "reads", "state", "zero_group", "log2_effect", "q")]
+        )
+    for r in sections.get("read_fates", []):
+        lookup[r["dataset"]][r["feature"]][1].append(
+            [
+                r[k]
+                for k in (
+                    "step",
+                    "option_a",
+                    "option_b",
+                    "sample",
+                    "fate",
+                    "destination",
+                    "reads",
+                )
+            ]
+        )
+    detail["taxa"] = {d: list(features.items()) for d, features in lookup.items()}
     previews = []
     for name, rows in sections.items():
         if not isinstance(rows, list) or not rows:
@@ -758,7 +1084,9 @@ def report(root, summary, opts, sections):
         )
         if name.startswith("shares_") or name in (
             "joint_summary",
+            "interactions",
             "grid",
+            "pipeline_options",
             "loss_gaps",
             "truth_changes",
             "sampling",
@@ -771,6 +1099,7 @@ def report(root, summary, opts, sections):
             detail[name] = rows
         elif name in (
             "feature_losses",
+            "group_zeros",
             "finding_bootstrap",
             "processing_zeros",
             "finding_changes",
@@ -778,13 +1107,15 @@ def report(root, summary, opts, sections):
             "sample_losses",
             "conclusions",
             "split_depth",
-            "pipeline_options",
             "run_status",
             "conclusion_runs",
         ):
             data = defaultdict(list)
             for row in rows:
                 data[row.get("dataset", "")].append(row)
+            if name == "group_zeros":
+                for items in data.values():
+                    items.sort(key=lambda r: r["state"] != "significant")
             key = {
                 "feature_losses": "mean_decrease",
                 "processing_zeros": "events",
@@ -802,9 +1133,11 @@ def report(root, summary, opts, sections):
         summary,
         {},
         [
-            "Every observed full pipeline has equal weight. Method and nested setting contrasts are orthogonalized symmetrically. Combination is the unexplained remainder after fitting additive effects.",
+            "Every observed full pipeline has equal weight. Method and nested setting contrasts are orthogonalized symmetrically. The remainder includes nonadditivity, unresolved variation and any chance adjustment.",
             "Missing bars indicate zero total variation or insufficient support. Noise is the split-difference contribution divided by observed total variation. It is not subtracted and may exceed 100%. Detection and finding controls are half-depth diagnostics.",
-            "Intervals resample biological units with matched pipelines together. At least six units and 20 draws are required. ALDEx3 intervals require explicit --finding-draws refits.",
+            "For incomplete grids we subtract the estimated chance contribution of each main effect using residual variance per degree of freedom. Shares removed from main effects go to the remainder. This approximation assumes exchangeable residuals. Saturated grids cannot be corrected.",
+            "Incomplete grids also resample pipeline weights. These intervals reflect sensitivity to the observed pipelines and cannot recover missing settings. Intervals resample biological units with matched pipelines together. At least six units and 20 draws are required. ALDEx3 intervals require explicit --finding-draws refits.",
+            "Findings use equal distances between significant, not significant and undetected. Failed tests have no state. Effect sizes require common numerical estimates. A missing group can inflate an estimated effect without proving it is spurious.",
             "A processing zero is absent in one nonempty library but has at least 10 counts with one other choice changed. This does not prove biological absence or a processing error.",
             "Option averages describe observed pipelines. Truth distance is total variation of assigned proportions against supplied truth. Changing database coverage can change assignment without changing the specimen.",
         ],

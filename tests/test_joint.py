@@ -158,7 +158,10 @@ def test_import_joint_plan(tmp_path, monkeypatch):
     assert reports.verify(dest)["verified"] > 20
     assert len(rows(dest, "conclusion_runs")) == 12
     assert len(rows(dest, "finding_bootstrap")) == 20
-    assert {r["change"] for r in rows(dest, "finding_changes")} == {"reverses"}
+    assert {r["change"] for r in rows(dest, "finding_changes")} == {
+        "reverses",
+        "lost detection",
+    }
     assert {r["tested"] for r in rows(dest, "conclusions")} == {"2", "4"}
     assert rows(dest, "truth_changes")
     assert {float(r["gap_points"]) for r in rows(dest, "loss_gaps")} == {10.0}
@@ -283,3 +286,162 @@ def test_uncertain_panel_avoids_ineligible_refits(tmp_path, monkeypatch):
         )
     )
     assert len(trial) == 1 and trial[0][0] < 7 and trial[0][1] is None
+
+
+def test_balanced_matched_grid():
+    from collections import Counter
+
+    options = {
+        k: [("level", str(i)) for i in range(n)]
+        for k, n in zip("abcde", [5, 4, 4, 3, 2])
+    }
+    grid = design.configurations(options, lambda c: True, 42, 60)
+    for step in options:
+        hist = Counter(c[step] for c in grid)
+        assert (
+            len(hist) == len(options[step])
+            and max(hist.values()) - min(hist.values()) <= 1
+        )
+    pairs = list(joint.contrasts(grid))
+    assert len(pairs) > 62 and {k for k, i, j in pairs} == set(options)
+    assert spread.joint_basis(grid) is not None
+
+
+def test_interaction_and_chance_adjustment():
+    grid = [
+        {"a": ("m", a), "b": ("m", b), "c": ("m", c)}
+        for a, b, c in product((-1, 1), repeat=3)
+    ]
+    y = np.array([r["a"][1] * r["b"][1] for r in grid])
+    ranked = sorted(spread.rectangles(grid, np.outer(y, y)), key=lambda x: -x[-1])
+    assert ranked[0] == ("a", "b", 2, 4.0)
+    assert ranked[1][-1] == ranked[2][-1] == 0
+    energy = np.array([1.0, 3.0, 5.0, 6.0])
+    assert np.array_equal(
+        spread.chance_adjusted(grid, spread.joint_basis(grid), energy), energy
+    )
+    small = grid[:-1]
+    adjusted = spread.chance_adjusted(small, spread.joint_basis(small), energy)
+    assert adjusted == pytest.approx([0, 1, 3, 11])
+    assert sum(adjusted) == sum(energy)
+    g = np.outer(y[:-1], y[:-1])
+    out = defaultdict(list)
+    joint.partition(
+        "D",
+        "counts",
+        small,
+        spread.joint_basis(small),
+        [],
+        [(i, g, g, 1 / 6) for i in range(6)],
+        42,
+        40,
+        out,
+        [],
+    )
+    assert any(r["low95"] != r["high95"] for r in out["shares_counts"])
+    assert all("pipeline" in r["interval_scope"] for r in out["shares_counts"])
+
+
+def test_fates_require_fragment_evidence():
+    traces = {
+        "A": (["Lost", "Unassigned", "f"], {"s": [2] * 5}),
+        "B": (["Lost", "Unassigned", "g"], {"s": [-2, -2, 0, 1, 2]}),
+    }
+
+    def classify(data):
+        return joint.trace_zero(data, "A", "B", "s", {"f": 5}, "denoising")["f"]
+
+    assert classify(traces) == {
+        ("merged", "g"): 2,
+        ("removed", "Lost"): 1,
+        ("unassigned", "Unassigned"): 1,
+        ("reassigned", "g"): 1,
+    }
+    assert classify({}) == {("unknown", ""): 5}
+
+
+def test_union_includes_dropped_taxa_and_group_zeros(tmp_path, monkeypatch):
+    src = tmp_path / "source"
+    src.mkdir()
+    (src / "design.tsv").write_text(
+        "run\tdataset\tbackground\tstep\ttool\tsetting\tconfiguration\n"
+        + "".join(f'{k}\tD\t1\tjoint\tp\t{k}\t{{"filter":["m","{k}"]}}\n' for k in "AB")
+    )
+    (src / "groups.tsv").write_text(
+        "dataset\tsample\tgroup\n" + "".join(f"D\ts{i}\t{i // 3}\n" for i in range(6))
+    )
+    lines = ["run\tsample\tfeature\tcount"]
+    for k in "AB":
+        for i in range(6):
+            for f in ("left", "right", "stable"):
+                n = (
+                    20
+                    if f == "stable"
+                    or (f == "left" and k == "A")
+                    or (f == "right" and k == "B")
+                    else 0
+                )
+                if k == "A" and i < 3 and f == "stable":
+                    n = 0
+                lines.append(f"{k}\ts{i}\t{f}\t{n}")
+    (src / "counts.tsv").write_text("\n".join(lines) + "\n")
+    monkeypatch.setattr(aldex, "runtime", lambda: "fixture")
+
+    def fit(features, *args):
+        return (
+            [
+                dict(
+                    feature=f,
+                    mean_log2_effect=4,
+                    p_adj_bh=0.6 if f == "right" else 0.01,
+                )
+                for f in features
+            ],
+            None,
+            None,
+        )
+
+    monkeypatch.setattr(aldex, "compare", fit)
+    dest = tmp_path / "result"
+    sensitivity.sensitivity(dest, src, case="1", control="0")
+    states = {(r["run"], r["feature"]): r for r in rows(dest, "taxon_profiles")}
+    assert states["A", "left"]["state"] == "significant"
+    assert states["B", "left"]["state"] == "not detected"
+    assert states["B", "right"]["state"] == "not significant"
+    assert states["A", "stable"]["zero_group"] == "0"
+    assert rows(dest, "finding_coverage")[0]["share_features"] == "3"
+    assert rows(dest, "finding_coverage")[0]["common_features"] == "1"
+    assert float(rows(dest, "shares_findings")[0]["share_pct"]) == pytest.approx(100)
+    assert {r["reason"] for r in rows(dest, "processing_zeros")} == {"unknown"}
+    assert all(r["split_variance"] == "" for r in rows(dest, "shares_findings"))
+
+
+def test_clustering_reassigns_reads_without_changing_depth(tmp_path):
+    import random
+    import shutil
+
+    if not shutil.which("vsearch"):
+        pytest.skip("VSEARCH required to check centroid assignments")
+    src = tmp_path / "input"
+    src.mkdir()
+    parent = "".join(random.Random(55).choices("ACGT", k=120))
+    child = parent[:60] + ("A" if parent[60] != "A" else "C") + parent[61:]
+    (src / "s.fastq").write_text(
+        "".join(
+            f"@r{i}\n{parent if i < 80 else child}\n+\n{'I' * 120}\n"
+            for i in range(100)
+        )
+    )
+    (src / "choices.tsv").write_text(
+        "id\tstep\ttool\tsetting\treason\n"
+        "first\tdenoising\tVSEARCH OTU\t0.97\tcoarse\n"
+        "last\tdenoising\tVSEARCH OTU\t1\tfine\n"
+        "fixed\ttrimming\tnone\t0\tfixed\n"
+        "filter\tfiltering\tmean quality\t20\tfixed\n"
+    )
+    d = tmp_path / "report"
+    sensitivity.sensitivity(d, src, joint=True, vsearch=True)
+    assert {r["reason"] for r in rows(d, "processing_zeros")} == {"merged"}
+    assert {int(r["assigned"]) for r in rows(d, "pipeline_detection")} == {100}
+    assert sum(int(r["reads"]) for r in rows(d, "read_fates")) == 20
+    assert float(rows(d, "shares_counts")[0]["reads_moved_pct"]) == pytest.approx(20)
