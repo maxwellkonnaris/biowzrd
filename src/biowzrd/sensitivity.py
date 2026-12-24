@@ -693,6 +693,7 @@ def sensitivity(
     amplicon_length=None,
     plan_only=False,
     no_workflow_splits=False,
+    verified_genus=None,
 ):
     limit = reads_per_sample
     reads_per_sample = 5000 if limit is None else limit
@@ -1040,7 +1041,15 @@ def sensitivity(
 
             if workflows:
                 genus, genus_warnings = wf.genus_comparison(
-                    folder, root, opts, design, blocks, sections, traces, errors
+                    folder,
+                    root,
+                    opts,
+                    design,
+                    blocks,
+                    sections,
+                    traces,
+                    errors,
+                    verified_genus,
                 )
             for row in design:
                 run = row["run"]

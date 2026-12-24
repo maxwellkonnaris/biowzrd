@@ -212,10 +212,10 @@ function workflowView(d,pick,reset){
  const flips=omissions.filter(r=>r.changed&&!r.leader_fixed);
  if(flips.length)$("action").textContent="The leading setting changes when an option is omitted. Check Details before choosing.";
  if(excluded.length)$("action").textContent="Incomplete workflows excluded — "+excluded.map(r=>r.workflow+" ("+r.finished+"/"+r.planned+" finished)").join(", ")+". See affected samples in Details.";
- $("scope").textContent=main.length+" main runs · "+runs.filter(r=>r.role.startsWith("half")).length+" split controls · "+runs.filter(r=>r.role==="stress").length+" stress runs excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
+ $("scope").textContent=main.length+" main runs · "+runs.filter(r=>r.role.startsWith("half")).length+" split controls · "+runs.filter(r=>r.role==="stress").length+" stress run"+(runs.filter(r=>r.role==="stress").length===1?"":"s")+" excluded · "+runs.filter(r=>r.status!=="finished").length+" failed or empty runs"+(grid?" · "+grid.samples+" samples":"");
  $("overview").hidden=!scope.length;
  const unit={counts:" reads (sum)",composition:"% moved",richness:" features",zeros:" zeros",detection:" features",depth:" reads",findings:" calls"}[m];
- const magnitude=r=>r.mean_change===""?"—":decimal(r.mean_change)+unit;
+ const magnitude=r=>r.mean_change===""?"—":decimal(r.mean_change)+(r.mean_change===1?unit.replace(/s\b/,""):unit);
  table($("overview"),["Source","Share","Split noise (pp)",...(w==="All"?[]:["Mean change"])],scope.map(r=>{
    const share=el("div");share.className="share";share.append(bar(r),el("span",pct(r.share_pct)));
    return [settingName(r.source),share,decimal(r.noise_pct_of_total),...(w==="All"?[]:[magnitude(r)])]

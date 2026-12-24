@@ -486,5 +486,6 @@ def replay(directory, output, inputs=None):
         args=automation.prepare(parser(),dict(command="sensitivity",arguments={**{k:v for k,v in lock["options"].items() if v is not None},"output":str(output)}))
         if not set(lock["options"])<=vars(args).keys()-{"inputs","output","command","json"}:
             raise ValueError("Unexpected replay settings")
-        return sensitivity(output,inputs=inputs,expected=lock,**lock["options"])
+        genus_map = directory / "genus_map.tsv" if "genus_map.tsv" in lock["products"] else None
+        return sensitivity(output, inputs=inputs, expected=lock, verified_genus=genus_map, **lock["options"])
     return run(output, inputs=inputs, expected=lock)

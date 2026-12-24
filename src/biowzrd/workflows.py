@@ -731,7 +731,7 @@ def run_grid(sources, design, opts, inventory, traces):
     return matrices, tracking, mappings, errors
 
 
-def genus_tables(folder, native, opts):
+def genus_tables(folder, native, opts, verified_genus=None):
     """Map native variants before projection, using one reference for every workflow."""
     reference = next(
         (folder / n for n in ("genus.fa.gz", "genus.fa") if (folder / n).is_file()),
@@ -747,6 +747,9 @@ def genus_tables(folder, native, opts):
         raise ValueError("Supply just one genus.tsv or DADA2 genus training FASTA.")
     from . import spread
 
+    # DADA2 can break taxonomic ties randomly even after set.seed().
+    if verified_genus is not None:
+        manual = verified_genus
     if manual.is_file():
         taxonomy = {}
         for r in tables.rows(manual, ["feature", "genus"]):
@@ -797,11 +800,15 @@ writeLines(ifelse(is.na(a[,"Genus"]), "Unassigned", a[,"Genus"]), "result")"""
     return matrices, taxonomy
 
 
-def genus_comparison(folder, root, opts, design, blocks, sections, traces, errors):
+def genus_comparison(
+    folder, root, opts, design, blocks, sections, traces, errors, verified_genus=None
+):
     from . import sensitivity, stability
 
     native = root / "native_counts.tsv"
-    result = genus_tables(folder, native, opts) if native.exists() else None
+    result = (
+        genus_tables(folder, native, opts, verified_genus) if native.exists() else None
+    )
     if result is None:
         return {}, []
     matrices, taxonomy = result

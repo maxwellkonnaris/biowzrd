@@ -3,7 +3,7 @@ from collections import defaultdict
 
 import pytest
 
-from biowzrd import aldex, reports, sensitivity, tables, workflows
+from biowzrd import aldex, pipelines, reports, sensitivity, tables, workflows
 
 np = pytest.importorskip("numpy")
 
@@ -316,3 +316,27 @@ def test_fragment_accounting_uses_real_ids():
         ("removed", "Lost", 1),
         ("reassigned", "g", 1),
     }
+
+
+def test_replay_freezes_verified_genus_assignments(tmp_path, monkeypatch):
+    src = tmp_path / "study"
+    fixture(src)
+    (src / "genus.fa").write_text(">example\nACGT\n")
+    monkeypatch.setattr(sensitivity, "runtime", lambda options: {})
+    fixed = tmp_path / "map.tsv"
+    fixed.write_text("feature\tgenus\nX\tAlpha\nrare\tBeta\n")
+    original = workflows.genus_tables
+    calls = []
+
+    def classify(folder, native, opts, verified_genus=None):
+        calls.append(verified_genus)
+        return original(folder, native, opts, verified_genus or fixed)
+
+    monkeypatch.setattr(workflows, "genus_tables", classify)
+    first, second = tmp_path / "first", tmp_path / "second"
+    sensitivity.sensitivity(first, src)
+    pipelines.replay(first, second, inputs=src)
+    assert calls == [None, first / "genus_map.tsv"]
+    assert (first / "genus_counts.tsv").read_bytes() == (
+        second / "genus_counts.tsv"
+    ).read_bytes()
