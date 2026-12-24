@@ -60,6 +60,9 @@ def parser():
             epilog=("Example: biowzrd " + name + " " + example) if example else None,
         )
 
+    def joint_options(c):
+        c.add_argument("--joint",action="store_true",help="Compare combinations together and allocate total variation (analysis extra)")
+        c.add_argument("--max-pipelines",type=positive,default=360,help="Seeded cap on distinct joint pipelines, excluding controls")
     def out(c):
         c.add_argument(
             "-o",
@@ -96,6 +99,7 @@ def parser():
     out(c)
     c=cmd("design","Review an assay guide or build a matched design from a choices table.","--assay bulk -o study-plan")
     c.add_argument("--assay",choices=["amplicon","shotgun","bulk","singlecell","post"],default="amplicon")
+    joint_options(c)
     c.add_argument("--choices",type=Path,help="Optional table with id, step, tool, setting, reason and optional excludes")
     c.add_argument("--dataset",default="Study")
     c.add_argument("--ampliseq",nargs="+",type=Path,help="nf-core samplesheet, optionally followed by two matching half sheets")
@@ -107,11 +111,13 @@ def parser():
     c.add_argument("--seed",type=positive,default=42)
     out(c)
     c=cmd("sensitivity", "Separate variation across tools from variation within tools. Supply an amplicon FASTQ folder, sparse run tables, or the synthetic pilot.", "--demo -o step-review")
+    joint_options(c)
+    c.add_argument("--finding-draws",type=positive,help="Optional biological bootstrap refits of joint ALDEx3 shares, at least 20")
     c.add_argument("--inputs",type=Path,help="Folder of paired or single amplicon reads, or design.tsv and counts.tsv")
     c.add_argument("--demo",action="store_true",help="Generate two synthetic communities with known sample profiles")
     c.add_argument("--assay",choices=["amplicon","shotgun","bulk","singlecell","post"],default="amplicon")
     c.add_argument("--backgrounds",type=positive,default=10,help="Frozen configurations for raw data")
-    c.add_argument("--steps",nargs="+",help="Optional subset, one per line. trimming, filtering, read_use, minimum_count or denoising with external tools")
+    c.add_argument("--steps",nargs="+",help="Steps to compare, e.g. trimming filtering read_use minimum_count, denoising with external tools, or database with multiple references")
     c.add_argument("--reads-per-sample",type=positive,default=5000,help="Seeded sample of up to this many fragments per FASTQ library. Put custom choices.tsv in the input folder.")
     c.add_argument("--max-mismatch-rate",type=float,default=0.1,help="Fraction of discordant bases allowed in a paired overlap (0 to 0.2)")
     c.add_argument("--export-run",help="Write the named run's final matrix as BIOM and R-ready TSV")

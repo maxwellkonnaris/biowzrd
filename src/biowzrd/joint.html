@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Biowzrd · Joint preprocessing report</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f6f7;color:#183448;font:16px/1.48 system-ui,sans-serif;margin:0}header{background:#112e40;color:white;padding:17px 5%;font-weight:700}main{width:min(1140px,94%);margin:24px auto 70px}section,details{background:white;border:1px solid #d7e0e4;border-radius:13px;padding:20px;margin:14px 0}h1{font-size:clamp(22px,3vw,32px);line-height:1.24;margin:0 0 16px;max-width:990px}h2,summary{font-size:19px;font-weight:700;margin:0}summary{cursor:pointer}label{display:inline-grid;margin:6px 18px 6px 0;gap:5px;font-size:13px;font-weight:650}select{padding:9px;border:1px solid #a4b6c0;border-radius:7px;background:#fff;color:inherit;font:16px system-ui;max-width:80vw}
+.small,small{color:#496474;font-size:14px}.warn{color:#79431c;background:#fff4df;border-radius:8px;padding:12px}.wrap{overflow:auto;max-height:440px;margin-top:12px}table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:9px 10px;text-align:left;border-bottom:1px solid #e0e9ee;white-space:nowrap}th{background:#edf3f6;position:sticky;top:0}tr:hover{background:#f4faf9}.track{display:flex;height:16px;border-radius:5px;overflow:hidden;background:#edf3f6;min-width:130px}.track i{background:#087b70}.parameter i{background:#526eaa}.combination i{background:#b86730}.kicker{font-weight:700;color:#006e67;font-size:13px;text-transform:uppercase;letter-spacing:.06em;margin:0 0 8px}p{margin:9px 0}a{color:#006e67}details p{max-width:900px}li{margin:8px 0}h1,p,li,code{overflow-wrap:anywhere}
+</style>
+<header id="head"></header>
+<main>
+<section><p class="kicker">Joint preprocessing comparison</p><h1 id="lead"></h1>
+<label>Dataset<select id="dataset"></select></label><label>Outcome<select id="metric"></select></label>
+<p id="scope" class="small"></p><div id="warnings"></div></section>
+<section><h2>What accounts for the variation?</h2><p class="small">Shares divide the observed spread. Split noise is shown separately in percentage points of that same total. A dash means unavailable.</p>
+<div id="partition" class="wrap"></div><p id="note" class="small"></p></section>
+<section id="detection"><h2>How many features were detected?</h2><p class="small">Mean per sample, across pipelines with the listed option. Bars divide the same feature set into detected features and zeros.</p><div class="wrap" id="detChart"></div></section>
+<div id="panels"></div><details><summary>Methods and limits</summary><ul id="notes"></ul></details>
+</main>
+<script>
+const report=/*REPORT*/null, p=report.plot,$=id=>document.getElementById(id);
+const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
+const nice=x=>String(x).replaceAll("_"," ").replace(/^./,s=>s.toUpperCase());
+const decimal=x=>x===""||x==null?"—":typeof x==="number"?x.toLocaleString("en-US",{maximumSignificantDigits:4}):String(x);
+const pct=x=>x===""?"—":x.toFixed(1)+"%";
+const outcomes={counts:"Feature counts",composition:"Relative abundance",depth:"Assigned reads",richness:"Detected features",zeros:"Number of zeros",detection:"Which features were detected",effects:"ALDEx3 log₂ effects",findings:"ALDEx3 signed discoveries"};
+function table(node,columns,rows){
+ const t=el("table"),h=t.createTHead().insertRow();for(const c of columns)h.append(el("th",c));
+ const body=t.createTBody();
+ for(const row of rows){const r=body.insertRow();for(const v of row){const cell=r.insertCell();if(v instanceof Node)cell.append(v);else cell.textContent=decimal(v)}}
+ node.replaceChildren(t)
+}
+$("head").textContent="∿  biowzrd   /   "+report.version;
+for(const d of p.datasets||new Set((p.grid||[]).map(r=>r.dataset)))$("dataset").add(new Option(d,d));
+if(report.summary.mode==="Synthetic" && [...$("dataset").options].some(o=>o.value==="Synthetic 2"))$("dataset").value="Synthetic 2";
+for(const n of report.notes)$("notes").append(el("li",n));
+
+function panel(title,desc,key,rows,open=false){
+ if(!rows.length)return;
+ const box=el("details");box.open=open;const wrap=el("div");wrap.className="wrap";
+ const fields=Object.keys(rows[0]).filter(k=>k!=="dataset");
+ box.append(el("summary",title),el("p",desc),wrap,el("small","Preview up to 100 rows. Full table · "+key+".tsv"));
+ table(wrap,fields.map(nice),rows.slice(0,100).map(r=>fields.map(k=>r[k])));
+ $("panels").append(box)
+}
+function render(reset){
+ const d=$("dataset").value, pick=k=>(p[k]||[]).filter(r=>r.dataset===d);
+ const grid=pick("grid")[0],summary=pick("joint_summary");
+ if(reset)$("metric").replaceChildren(...summary.map(r=>new Option(outcomes[r.outcome],r.outcome)));
+ const m=$("metric").value, rows=pick("shares_"+m), meta=summary.find(r=>r.outcome===m);
+ $("panels").replaceChildren();
+ $("warnings").replaceChildren();
+ const other=[];
+ for(const warning of report.summary.warnings){
+   const [dataset,msg]=warning.split(" · ");
+   if(msg && dataset!==d)continue;
+   const k=msg?.split(" ")[0];
+   if((Object.hasOwn(outcomes,k) && k!==m)||(!["effects","findings"].includes(m)&&msg?.includes("Finding")))other.push(warning);
+   else {const n=el("p",msg||warning);n.className="warn";$("warnings").append(n)}
+ }
+ if(other.length){const box=el("details");box.append(el("summary","Other outcomes and checks ("+other.length+")"));for(const x of other)box.append(el("p",x));$("warnings").append(box)}
+ $("scope").textContent=grid?grid.pipelines+" usable full pipelines · "+grid.samples+" samples · "+grid.matched_pairs+" pairs differing at one step · "+report.summary.failed+" failed runs overall":"No complete pipeline grid.";
+ if(p.sampling){
+   const sum=k=>p.sampling.reduce((a,r)=>a+r[k],0);
+   $("scope").textContent+=" · "+sum("analyzed").toLocaleString()+" of "+sum("available").toLocaleString()+" fragments analyzed";
+ }
+ const step=meta?.top_step, overall=rows.slice().sort((a,b)=>b.variance-a.variance)[0];
+ const zero=pick("processing_zeros").filter(r=>r.step===step).sort((a,b)=>b.events-a.events);
+ const findings=pick("finding_changes").filter(r=>r.step===step);
+ const losses=pick("feature_losses").filter(r=>r.step===step);
+ const affected=[...new Set([...zero,...losses].map(r=>r.feature))].slice(0,5);
+ let text="No identifiable split for this dataset. Check coverage and failed runs.";
+ if(meta){
+   const label=outcomes[m].toLowerCase();
+   const top=rows.filter(r=>r.step===step).reduce((a,r)=>a+r.variance,0);
+   if(!meta.total)text="The tested pipelines produced identical "+label+".";
+   else if(overall.component==="combination" && overall.variance>top)text="Combinations and unexplained variation account for the largest share of "+label+" ("+pct(overall.share_pct)+"). Check the grid before fixing one setting.";
+   else if(!step)text="No single step leads for "+label+".";
+   else {
+     const kinds=rows.filter(r=>r.step===step);
+     const source=kinds.length===1?(kinds[0].component==="method"?" method":" setting"):"";
+     text=nice(step)+source+" accounts for the largest main effect on "+label+" ("+pct(100*top/meta.total)+"). ";
+     text+=meta.changed?"The leader changes when an option is removed. Check those options first.":meta.noise===""?"Collect matched split controls before drawing conclusions.":meta.noise>=meta.total?"Total spread is within the split reference. Check read retention.":"Record the setting and check its alternatives.";
+     if(affected.length && !["effects","findings"].includes(m))text+=" Recheck "+affected.join(", ")+".";
+     if(findings.length && ["effects","findings"].includes(m))text+=" Recheck "+[...new Set(findings.map(r=>r.feature))].slice(0,5).join(", ")+".";
+   }
+ }
+ $("lead").textContent=text;
+ table($("partition"),["Step","Source","Share","% of total","95% interval","Split noise (pp)"], rows.map(r=>{
+   const bar=el("div");bar.className="track "+r.component;const fill=el("i");fill.style.width=(r.share_pct||0)+"%";bar.append(fill);
+   return [r.component==="combination"?"All steps":nice(r.step),nice(r.component),bar,pct(r.share_pct),r.low95===""?"—":pct(r.low95)+" – "+pct(r.high95),decimal(r.noise_pct_of_total)]
+ }));
+ $("note").textContent=meta?"Total variance "+decimal(meta.total)+" · "+rows[0].split_scale+" · "+rows[0].bootstrap_valid+" of "+rows[0].bootstrap_attempted+" usable bootstrap draws. "+(rows[0].low95===""?"No interval. Check biological replication, variation and bootstrap coverage.":"Intervals condition on this grid."):"";
+ const metrics=pick("option_metrics");
+ $("detection").hidden=!metrics.length;
+ if(metrics.length)table($("detChart"),["Step","Option","Detected","Detected / zero","Zeros","Assigned reads"],metrics.map(r=>{
+   const bar=el("div");bar.className="track";bar.style.background="#eed6bc";const fill=el("i");
+   fill.style.width=100*r.detected/(r.detected+r.zeros||1)+"%";bar.append(fill);
+   return [nice(r.step),r.method+" · "+r.setting,r.detected,bar,r.zeros,r.assigned]
+ }));
+ panel("Which options change detection?","Means across full pipelines and samples. Zeros use the union of features detected in any full pipeline. Truth distance ranges from 0 for perfect agreement to 1 for no overlap.","option_metrics",pick("option_metrics"),true);
+ panel("Which option moves closer to the supplied truth?","Negative values mean the second option is closer to the known composition. Only matched comparisons with usable truth in both runs contribute.","truth_changes",pick("truth_changes").sort((a,b)=>a.mean_error_change-b.mean_error_change));
+ panel("Does removing an option change the leading step?","Every row omits one method and setting combination. An omission that fixes the original leader is marked separately. See leave_one_out_shares.tsv for all recomputed shares.","option_influence",pick("option_influence").filter(r=>r.outcome===m).sort((a,b)=>Number(b.changed)-Number(a.changed)),!!meta?.changed);
+ panel("When do detected features disappear?","Matched comparisons only. The denominator counts sample–feature observations with at least 10 assigned counts in the first pipeline and a nonempty comparison library.","zero_rates",pick("zero_rates").sort((a,b)=>b.percent-a.percent),true);
+ panel("Which features became zero?","Inspect matched observations with a zero in the alternative pipeline.","processing_zeros",pick("processing_zeros").sort((a,b)=>b.events-a.events));
+ panel("Which features lost counts?","Mean decrease from option A to B in matched, nonempty sample comparisons. This includes changes in assignment.","feature_losses",pick("feature_losses"));
+ panel("Where is the group gap largest?","Largest minus smallest group mean loss in percentage points, by processing stage. Check sample sizes and baseline depths before interpreting gaps.","loss_gaps",pick("loss_gaps").sort((a,b)=>b.gap_points-a.gap_points));
+ panel("Do groups lose different fractions of reads?","Mean percentage lost at each processing stage, conditional on entering that stage. Group differences are descriptive.","group_losses",pick("group_losses"));
+ panel("Where were reads lost?","Check the sample and processing stage. Unavailable denominators are omitted.","sample_losses",pick("sample_losses"));
+ panel("Which findings depend on a choice?","A and B agree on other steps. Calls −1 and +1 require adjusted p below 0.05. Zero indicates no discovery. Split disagreements are half-depth diagnostics.","finding_changes",pick("finding_changes"),true);
+ panel("ALDEx3 coverage","Shares use the common full-run panel restricted to features tested in all halves when possible. Untested features are excluded.","finding_coverage",pick("finding_coverage"),["effects","findings"].includes(m));
+ panel("Which biological resamples were usable?","Only draws that retain the fixed feature panel can be refitted. A refitted draw with no variation has no percentage split.","finding_bootstrap",pick("finding_bootstrap"));
+ panel("What changed each feature?","Only features with variable effects or calls appear. See pipeline_effects.tsv for the individual fits.","feature_findings",pick("feature_findings"));
+ panel("Direction and significance","Only full pipelines contribute to these labels.","conclusions",pick("conclusions"));
+ panel("How many reads were analyzed?","The same sampled fragments enter all pipelines for each library.","sampling",p.sampling||[]);
+ panel("Split coverage","Inspect low-depth halves before interpreting a noise estimate.","split_depth",pick("split_depth").sort((a,b)=>a.min_half_depth-b.min_half_depth));
+ panel("Pipeline settings","Use run IDs to look up all settings in pipeline_options.tsv.","pipeline_options",pick("pipeline_options"));
+ panel("ALDEx3 fits","Split runs are separate from the full pipeline comparisons.","conclusion_runs",pick("conclusion_runs"));
+}
+$("dataset").onchange=()=>render(true);$("metric").onchange=()=>render(false);render(true);
+</script></html>

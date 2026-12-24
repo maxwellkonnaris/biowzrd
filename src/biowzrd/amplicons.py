@@ -504,6 +504,8 @@ def sweep(
     databases=None,
     custom=None,
     rate=0.1,
+    joint=False,
+    max_pipelines=360,
 ):
     rng = random.Random(seed)
     paired = len(next(iter(raw.values()))[0]) == 2
@@ -528,6 +530,9 @@ def sweep(
     ]
     overrides, details = read_choices(custom or [], grid)
     grid.update(overrides)
+    real = [opt for opt in grid["denoising"] if opt[0] != "exact minimum"]
+    if joint and real and "denoising" not in overrides:
+        grid["denoising"] = real
 
     def valid(plan):
         entries = [details[k, v] for k, v in plan.items() if (k, v) in details]
@@ -544,6 +549,14 @@ def sweep(
         if steps
         else [k for k in (overrides or primary) if len(grid[k]) > 1]
     )
+    if (
+        joint
+        and not steps
+        and "database" in grid
+        and "database" not in selected
+        and len(grid["database"]) > 1
+    ):
+        selected.append("database")
     if not selected:
         raise ValueError("Provide at least two settings for a step")
 
@@ -558,9 +571,9 @@ def sweep(
         order = list(pairs)
         random.Random(f"{seed}:halves:{s}").shuffle(order)
         halves[0][s], halves[1][s] = order[::2], order[1::2]
-    for bg in range(1, backgrounds + 1):
+    for bg in range(1, 2 if joint else backgrounds + 1):
         frozen = {k: rng.choice(grid[k]) for k in primary}
-        frozen["denoising"] = rng.choice(grid["denoising"][:3])
+        frozen["denoising"] = rng.choice(real or grid["denoising"])
         frozen.update(
             primers=("fixed trim", 0),
             chimera=("none", 0),
@@ -573,6 +586,8 @@ def sweep(
             frozen["read_use"] = grid["read_use"][0]
         for _ in range(1000):
             frozen.update({k: rng.choice(v) for k, v in overrides.items()})
+            if real and "denoising" not in overrides:
+                frozen["denoising"] = rng.choice(real)
             if valid(frozen):
                 break
         else:
@@ -629,111 +644,147 @@ def sweep(
                 )
             ]
 
-        for step in selected:
-            base = dict(frozen)
-            if step == "errors":
-                base["denoising"] = ("DADA2", "independent")
-            design = [
-                ("choice", 0, opt) for opt in grid[step] if valid({**base, step: opt})
-            ]
-            design += [
-                (role, i, base[step])
-                for role, i in (
-                    ("repeat1", 0),
-                    ("repeat2", 1),
-                    ("half1", 2),
-                    ("half2", 3),
+        def error_method():
+            allowed = [option for option in grid["denoising"] if option[0] == "DADA2"]
+            if not allowed:
+                raise ValueError(
+                    "Comparing error learning requires a DADA2 denoising choice"
                 )
-            ]
-            for role, source, option in design:
-                plan = {**base, step: option}
-                choices = tuple(plan[k] for k in primary)
-                info = dict(
-                    dataset=dataset,
-                    background=str(bg),
-                    step="minimum_count"
-                    if minimum_only and step == "denoising"
-                    else step,
-                    tool=option[0],
-                    setting=str(option[1]),
-                    role=role,
-                    reason=details.get((step, option), {}).get(
-                        "reason",
-                        "Predeclared pilot levels for retention and feature sensitivity",
-                    ),
-                    configuration=json.dumps(
-                        {
-                            (
-                                "minimum_count"
-                                if minimum_only and k == "denoising"
-                                else k
-                            ): v
-                            for k, v in plan.items()
-                            if k in grid
-                        },
-                        sort_keys=True,
-                    ),
-                )
-                try:
-                    final, history = finish(
-                        source, plan["primers"], choices, plan["errors"][1]
+            return frozen["denoising"] if frozen["denoising"] in allowed else allowed[0]
+
+        def jobs():
+            if joint:
+                from .design import configurations
+
+                varying = {k: grid[k] for k in selected}
+                if "errors" in varying and "denoising" not in varying:
+                    frozen["denoising"] = error_method()
+
+                def compatible(part):
+                    plan = {**frozen, **part}
+                    return valid(plan) and (
+                        "errors" not in varying or plan["denoising"][0] == "DADA2"
                     )
-                    if step in primary[:3] or step == "primers":
-                        cut = 0 if step == "primers" else primary.index(step) + 1
-                        immediate = frequencies(
-                            upstream(source, plan["primers"], choices[:cut])[0]
+
+                for i, part in enumerate(
+                    configurations(varying, compatible, seed, max_pipelines), 1
+                ):
+                    for role, source in (("choice", 0), ("half1", 2), ("half2", 3)):
+                        yield (
+                            i,
+                            "joint",
+                            ("pipeline", i),
+                            role,
+                            source,
+                            {**frozen, **part},
                         )
-                    else:
-                        immediate = final
-                    for stage in ("chimera", "offtarget"):
-                        before = {s: sum(r.values()) for s, r in final.items()}
-                        if stage == "chimera" and plan[stage][1]:
-                            final = uchime(final, threads)
-                        if stage == "offtarget" and plan[stage][1]:
-                            final = {
-                                s: Counter(
-                                    {
-                                        f: n
-                                        for f, n in row.items()
-                                        if len(f) >= plan[stage][1]
-                                    }
-                                )
-                                for s, row in final.items()
-                            }
-                        if stage in grid:
-                            history = history + [
-                                (
-                                    stage,
-                                    before,
-                                    {s: sum(r.values()) for s, r in final.items()},
-                                )
-                            ]
-                        if step == stage:
-                            immediate = final
-                    ref = databases[plan["database"][0]] if databases else reference
-                    strict = plan["classifier"][0] == "exact match"
-                    output, mapping = project(final, ref, strict)
-                    direct, early = project(immediate, ref, strict)
-                    if ref:
-                        before = {s: sum(r.values()) for s, r in final.items()}
+                return
+            for step in selected:
+                base = dict(frozen)
+                if step == "errors":
+                    base["denoising"] = error_method()
+                design = [
+                    ("choice", 0, opt)
+                    for opt in grid[step]
+                    if valid({**base, step: opt})
+                ]
+                design += [
+                    (role, i, base[step])
+                    for role, i in (
+                        ("repeat1", 0),
+                        ("repeat2", 1),
+                        ("half1", 2),
+                        ("half2", 3),
+                    )
+                ]
+                for role, source, option in design:
+                    plan = {**base, step: option}
+                    yield bg, step, option, role, source, plan
+
+        for context, step, option, role, source, plan in jobs():
+            choices = tuple(plan[k] for k in primary)
+            info = dict(
+                dataset=dataset,
+                background=str(context),
+                step="minimum_count" if minimum_only and step == "denoising" else step,
+                tool=option[0],
+                setting=str(option[1]),
+                role=role,
+                reason=details.get((step, option), {}).get(
+                    "reason",
+                    "Predeclared pilot levels for retention and feature sensitivity",
+                ),
+                configuration=json.dumps(
+                    {
+                        ("minimum_count" if minimum_only and k == "denoising" else k): v
+                        for k, v in plan.items()
+                        if k in grid
+                    },
+                    sort_keys=True,
+                ),
+            )
+            try:
+                final, history = finish(
+                    source, plan["primers"], choices, plan["errors"][1]
+                )
+                if step in primary[:3] or step == "primers":
+                    cut = 0 if step == "primers" else primary.index(step) + 1
+                    immediate = frequencies(
+                        upstream(source, plan["primers"], choices[:cut])[0]
+                    )
+                else:
+                    immediate = final
+                for stage in ("chimera", "offtarget"):
+                    before = {s: sum(r.values()) for s, r in final.items()}
+                    if stage == "chimera" and plan[stage][1]:
+                        final = uchime(final, threads)
+                    if stage == "offtarget" and plan[stage][1]:
+                        final = {
+                            s: Counter(
+                                {
+                                    f: n
+                                    for f, n in row.items()
+                                    if len(f) >= plan[stage][1]
+                                }
+                            )
+                            for s, row in final.items()
+                        }
+                    if stage in grid:
                         history = history + [
                             (
-                                "classification",
+                                stage,
                                 before,
-                                {
-                                    s: sum(x.values()) - x["Unassigned"]
-                                    for s, x in output.items()
-                                },
+                                {s: sum(r.values()) for s, r in final.items()},
                             )
                         ]
-                    yield (
-                        info,
-                        {"immediate": direct, "final": output},
-                        history,
-                        {**early, **mapping},
-                        "",
-                    )
-                except (ValueError, OSError, subprocess.SubprocessError) as exc:
-                    yield info, {}, [], {}, str(exc)
+                    if step == stage:
+                        immediate = final
+                ref = databases[plan["database"][0]] if databases else reference
+                strict = plan["classifier"][0] == "exact match"
+                output, mapping = project(final, ref, strict)
+                direct, early = ({}, {}) if joint else project(immediate, ref, strict)
+                if ref:
+                    before = {s: sum(r.values()) for s, r in final.items()}
+                    history = history + [
+                        (
+                            "classification",
+                            before,
+                            {
+                                s: sum(x.values()) - x["Unassigned"]
+                                for s, x in output.items()
+                            },
+                        )
+                    ]
+                yield (
+                    info,
+                    {"final": output}
+                    if joint
+                    else {"immediate": direct, "final": output},
+                    history,
+                    {**early, **mapping},
+                    "",
+                )
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                yield info, {}, [], {}, str(exc)
         upstream.cache_clear()
         finish.cache_clear()

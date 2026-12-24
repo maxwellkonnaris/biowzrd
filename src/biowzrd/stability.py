@@ -5,7 +5,18 @@ from collections import Counter, defaultdict
 from . import aldex, spread, tables
 
 
-def compare(folder, design, matrices, blocks, case, control, seed, draws, gamma):
+def compare(
+    folder,
+    design,
+    matrices,
+    blocks,
+    case,
+    control,
+    seed,
+    draws,
+    gamma,
+    include_halves=False,
+):
     groups, pairs = defaultdict(dict), defaultdict(dict)
     for r in tables.rows(folder / "groups.tsv", ["dataset", "sample", "group"]):
         d, s, group = r["dataset"], r["sample"], r["group"]
@@ -35,12 +46,14 @@ def compare(folder, design, matrices, blocks, case, control, seed, draws, gamma)
     by_feature = defaultdict(list)
     cache = {}
     for row in design:
-        if row["role"] != "choice":
+        if row["role"] != "choice" and not (
+            include_halves and row["role"] in ("half1", "half2")
+        ):
             continue
         if row.get("units") == "estimated_counts":
             raise ValueError("ALDEx3 requires observed integer counts")
         d, run = row["dataset"], row["run"]
-        counts[d] += 1
+        counts[d] += int(row["role"] == "choice")
         x = matrices.get(run, {}).get("final", {})
         names = sorted(groups[d])
         if x and set(names) != x.keys():
@@ -52,6 +65,7 @@ def compare(folder, design, matrices, blocks, case, control, seed, draws, gamma)
             background=row["background"],
             tool=row["tool"],
             setting=row["setting"],
+            role=row["role"],
         )
         reason = ""
         if not x:
@@ -94,7 +108,8 @@ def compare(folder, design, matrices, blocks, case, control, seed, draws, gamma)
             results, reason = cache[key]
             for result in results:
                 effects.append({**base, **result})
-                by_feature[d, result["feature"]].append(result)
+                if row["role"] == "choice":
+                    by_feature[d, result["feature"]].append(result)
         status.append(
             dict(**base, status="skipped" if reason else "tested", reason=reason)
         )
@@ -133,3 +148,112 @@ def compare(folder, design, matrices, blocks, case, control, seed, draws, gamma)
             )
         )
     return dict(conclusion_runs=status, pipeline_effects=effects, conclusions=summary)
+
+
+def classification(result):
+    effect, q = result["mean_log2_effect"], result["p_adj_bh"]
+    if effect == "" or q == "":
+        return None
+    return (effect, (int(effect > 0) - int(effect < 0)) if q < 0.05 else 0)
+
+
+def finding_resamples(folder, d, ids, matrices, shared, opts):
+    """Refit on the same biological resample in every pipeline."""
+    import random
+
+    rows = [r for r in tables.rows(folder / "groups.tsv") if r["dataset"] == d]
+    groups = {r["sample"]: r["group"] for r in rows}
+    pairs = {r["sample"]: r["pair"] for r in rows if r.get("pair")}
+    strata = defaultdict(list)
+    if pairs:
+        for s, pair in pairs.items():
+            strata[pair].append(s)
+    else:
+        for s, g in groups.items():
+            strata[g].append(s)
+    n = len(strata) if pairs else len(groups)
+    if n < 6:
+        return
+    rng = random.Random(opts["seed"])
+    for _ in range(opts["finding_draws"] or 0):
+        if pairs:
+            groups_of_samples = [strata[k] for k in rng.choices(sorted(strata), k=n)]
+        else:
+            groups_of_samples = [
+                rng.choices(sorted(v), k=len(v)) for v in strata.values()
+            ]
+        sampled = [s for batch in groups_of_samples for s in batch]
+        covered = set(shared)
+        for run in ids:
+            x = matrices[run]["final"]
+            covered.intersection_update(
+                f for s in set(sampled) for f, n in x[s].items() if n
+            )
+        if len(covered) < len(shared):
+            yield len(covered), None
+            continue
+        names = [f"S{i}" for i in range(len(sampled))]
+        labels = dict(zip(names, (groups[s] for s in sampled)))
+        pair_ids = {s: str(i // 2) for i, s in enumerate(names)} if pairs else None
+        fits = []
+        for run in ids:
+            x = matrices[run]["final"]
+            features = sorted(
+                {
+                    f
+                    for s in sampled
+                    for f, v in x[s].items()
+                    if v and f not in spread.RESERVED
+                }
+            )
+            counts = [[x[s].get(f, 0) for s in sampled] for f in features]
+            try:
+                results, _, _ = aldex.compare(
+                    features,
+                    names,
+                    counts,
+                    labels,
+                    opts["case"],
+                    opts["control"],
+                    pair_ids,
+                    opts["da_draws"],
+                    opts["gamma"],
+                    opts["seed"],
+                )
+                fits.append(
+                    {
+                        r["feature"]: c
+                        for r in results
+                        if (c := classification(r)) is not None
+                    }
+                )
+            except ValueError:
+                fits.append({})
+        yield len(covered), fits
+
+
+def finding_changes(d, ids, configs, fits, matched, halves):
+    """Only compare runs that agree on every other step."""
+    for step, i, j in matched:
+        for feature in sorted(fits[i].keys() & fits[j].keys()):
+            a, b = fits[i][feature][1], fits[j][feature][1]
+            if a == b:
+                continue
+            split = []
+            for k in (i, j):
+                if halves and all(feature in h[k] for h in halves):
+                    split.append(halves[0][k][feature][1] != halves[1][k][feature][1])
+            yield dict(
+                dataset=d,
+                feature=feature,
+                step=step,
+                run_a=ids[i],
+                run_b=ids[j],
+                option_a=" · ".join(configs[i][step]),
+                option_b=" · ".join(configs[j][step]),
+                call_a=a,
+                call_b=b,
+                change="reverses" if a * b < 0 else "appears" if b else "disappears",
+                split_disagreements=sum(split),
+                split_comparisons=len(split),
+            )

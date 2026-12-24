@@ -39,7 +39,7 @@ def records(folder, file, columns):
             yield r
 
 
-def imported(folder):
+def imported(folder, joint=False):
     design = list(
         records(folder, "design.tsv", "run dataset background step tool setting")
     )
@@ -49,6 +49,12 @@ def imported(folder):
     keys = set()
     backgrounds = {}
     for r in design:
+        if joint:
+            if r.setdefault("role", "choice") not in ROLES:
+                raise ValueError("Unknown control role")
+            if not isinstance(json.loads(r.get("configuration", "null")), dict):
+                raise ValueError("Joint design requires a configuration object per row")
+            continue
         if "configuration" in r:
             config = json.loads(r["configuration"])
             if not isinstance(config, dict) or r["step"] not in config:
@@ -191,9 +197,31 @@ def pilot(folder, options, inventory):
         for r in records(folder, "reference.tsv", "sequence shared"):
             reference = databases.setdefault(r.get("database", "default"), {})
             seq = r["sequence"].upper()
-            if seq in reference or not re.fullmatch("[ACGT]+", seq):
+            if (
+                seq in reference
+                or not re.fullmatch("[ACGT]+", seq)
+                or r["shared"] in spread.RESERVED
+            ):
                 raise ValueError("Expected unique ACGT sequences in reference.tsv")
             reference[seq] = r["shared"]
+        if folder and (folder / "databases").is_dir():
+            for path in sorted((folder / "databases").glob("*.tsv")):
+                if path.stem in databases or path.is_symlink():
+                    raise ValueError("Supply distinct local database names")
+                reference = databases[path.stem] = {}
+                for r in records(path.parent, path.name, "sequence shared"):
+                    seq = r["sequence"].upper()
+                    if (
+                        seq in reference
+                        or not re.fullmatch("[ACGT]+", seq)
+                        or r["shared"] in spread.RESERVED
+                    ):
+                        raise ValueError(
+                            f"Invalid sequence or shared label in {path.name}"
+                        )
+                    reference[seq] = r["shared"]
+                if not reference:
+                    raise ValueError(f"Empty database {path.name}")
         if folder and (folder / "reference.tsv").is_file() and not databases:
             raise ValueError("Provide at least one sequence in reference.tsv")
         datasets = [
@@ -250,6 +278,8 @@ def pilot(folder, options, inventory):
             databases,
             custom,
             options["max_mismatch_rate"],
+            options["joint"],
+            options["max_pipelines"],
         ):
             run = f"R{len(design) + 1:06d}"
             design.append(dict(run=run, **info))
@@ -631,8 +661,14 @@ def sensitivity(
     control=None,
     da_draws=128,
     gamma=0.5,
+    joint=False,
+    max_pipelines=360,
+    finding_draws=None,
 ):
     opts = dict(
+        joint=joint,
+        max_pipelines=max_pipelines,
+        finding_draws=finding_draws,
         assay=assay,
         reads_per_sample=reads_per_sample,
         max_mismatch_rate=max_mismatch_rate,
@@ -692,7 +728,24 @@ def sensitivity(
         raise ValueError("Use the supplied design without FASTQ options")
     if not precomputed and assay != "amplicon":
         raise ValueError("This assay requires sparse design.tsv and counts.tsv inputs")
+    if precomputed and not joint:
+        joint = all(r["step"] == "joint" for r in records(folder, "design.tsv", "step"))
+        opts["joint"] = joint
+    if finding_draws is not None and (
+        not joint or not case or not 20 <= finding_draws <= 10000
+    ):
+        raise ValueError(
+            "--finding-draws requires --joint, a case/control contrast and 20–10000 refits"
+        )
     env = runtime(opts)
+    if joint:
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise ImportError(
+                "Joint comparisons need NumPy. Install biowzrd[analysis]."
+            ) from exc
+        env["numpy"] = np.__version__
     if case:
         from . import aldex
 
@@ -702,14 +755,17 @@ def sensitivity(
         raise ValueError("Runtime or inputs changed since the original experiment")
     with tools.workdir(output) as root:
         if precomputed:
-            design, matrices, tracking, mappings, errors = imported(folder)
-            truth = defaultdict(dict)
-            for r in records(folder, "truth.tsv", "dataset sample feature count"):
-                truth[r["dataset"], r["sample"]][r["feature"]] = number(r["count"])
+            design, matrices, tracking, mappings, errors = imported(folder, joint)
+            truth = {}
         else:
             design, matrices, tracking, mappings, errors, truth = pilot(
                 folder, opts, inventory
             )
+        for r in records(folder, "truth.tsv", "dataset sample feature count"):
+            profile = truth.setdefault((r["dataset"], r["sample"]), {})
+            if r["feature"] in profile:
+                raise ValueError("Duplicate truth coordinate")
+            profile[r["feature"]] = number(r["count"])
         align = set()
         if precomputed:
             if not (folder / "counts.tsv").is_file():
@@ -720,8 +776,16 @@ def sensitivity(
                     raise ValueError(
                         "Supply feature_map.tsv to put variable-length sequences and truth.tsv on the same coordinates"
                     )
-        elif not demo and not (folder / "reference.tsv").is_file():
+        elif (
+            not demo
+            and not (folder / "reference.tsv").is_file()
+            and not any((folder / "databases").glob("*.tsv"))
+        ):
             align = {"Reads"}
+        if align and any(d in align for d, s in truth):
+            raise ValueError(
+                "Supply reference.tsv or feature_map.tsv to align truth and sequence identifiers"
+            )
         regions = {}
         depth_only = set()
         for d in sorted(align):
@@ -750,14 +814,24 @@ def sensitivity(
             raise ValueError("Missing block for one or more samples")
         status, samples, accuracy = output_rows(design, matrices, errors, truth)
         depths = {r["sample"]: r["available"] / r["analyzed"] for r in inventory}
-        result = spread.summarize(
-            design,
-            matrices,
-            blocks,
-            seed,
-            draws,
-            depths,
-            depth_only=depth_only,
+        result = (
+            dict(
+                step_impact=[],
+                omitted=[],
+                backgrounds=[],
+                sample_sensitivity=[],
+                feature_sensitivity=[],
+            )
+            if joint
+            else spread.summarize(
+                design,
+                matrices,
+                blocks,
+                seed,
+                draws,
+                depths,
+                depth_only=depth_only,
+            )
         )
         if hashes != pipelines.inventory(source):
             raise ValueError("Input files changed while running")
@@ -814,8 +888,16 @@ def sensitivity(
                     seed,
                     da_draws,
                     gamma,
+                    include_halves=joint,
                 )
             )
+        if joint:
+            from .joint import analyze
+
+            extra, joint_warnings = analyze(
+                folder, design, matrices, blocks, opts, sections, depth_only
+            )
+            sections.update(extra)
         if export_run:
             export_matrix(root, export_run, matrices)
         if samples:
@@ -860,7 +942,9 @@ def sensitivity(
             )
         if any(r["sampled_out"] for r in inventory):
             warnings.append(
-                "Verdicts apply to sampled depth. Projected split noise assumes stable composition and linear yield. Re-run at full depth to check the ranking."
+                "Shares apply to the sampled depth. Recheck the ranking at full depth."
+                if joint
+                else "Verdicts apply to sampled depth. Projected split noise assumes stable composition and linear yield. Re-run at full depth to check the ranking."
             )
         affected = sum(
             s["status"] != "finished"
@@ -872,14 +956,19 @@ def sensitivity(
             warnings.append(
                 f"Warning: {failed} of {len(status)} runs failed or contained empty samples. Review read retention and settings before drawing conclusions."
             )
-        if not result["step_impact"]:
+        if not joint and not result["step_impact"]:
             warnings.append(
                 "No complete comparisons. Inspect the design, samples and run status."
             )
         if case and any(r["status"] != "tested" for r in sections["conclusion_runs"]):
             warnings.append(
-                "ALDEx3 could not test every choice. See conclusion_runs.tsv."
+                "ALDEx3 could not test every requested run. See conclusion_runs.tsv."
             )
+        if joint:
+            from .joint import report
+
+            summary["warnings"] = warnings + joint_warnings
+            return report(root, summary, opts, sections)
         summary["warnings"] = warnings
         plot = dict(
             decisions=sections["decisions"],

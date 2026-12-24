@@ -324,3 +324,111 @@ def summarize(
         feature_sensitivity=feature_rows,
         omitted=omitted,
     )
+
+
+def joint_basis(configs):
+    """Orthogonal method and nested setting contrasts on observed pipelines."""
+    import numpy as np
+
+    n = len(configs)
+    columns, labels = [], []
+    rank = 0
+    for step in sorted(configs[0]):
+        levels = [c[step] for c in configs]
+        options = sorted(set(levels))
+        if len(options) == 1:
+            continue
+        rank += len(options) - 1
+        for method in sorted({m for m, _ in levels}):
+            mask = np.array([m == method for m, v in levels], float)
+            size = mask.sum()
+            if size < n:
+                columns.append((mask - size / n) / math.sqrt(size))
+                labels.append((step, "method"))
+            variants = [v for m, v in options if m == method]
+            if len(variants) > 1:
+                for value in variants:
+                    x = np.array([p == (method, value) for p in levels], float)
+                    columns.append((x - mask * x.sum() / size) / math.sqrt(x.sum()))
+                    labels.append((step, "parameter"))
+    if not columns or rank >= n:
+        return None
+    x = np.stack(columns, axis=1)
+    # Symmetric orthogonalization shares overlap without privileging column order.
+    eig, v = np.linalg.eigh(x.T @ x)
+    keep = eig > 1e-10
+    if keep.sum() != rank:
+        return None
+    b = x @ (v[:, keep] / np.sqrt(eig[keep])) @ v[:, keep].T
+    groups = list(dict.fromkeys(labels))
+    pool = np.array([[float(key == k) for k in groups] for key in labels])
+    return b, pool, groups + [("combined", "combination")], rank
+
+
+def joint_energy(gram, basis):
+    """Sum of variances over coordinates, partitioned in squared outcome units."""
+    import numpy as np
+
+    n = len(gram)
+    b, pool, _, _ = basis
+    total = (np.trace(gram) - gram.sum() / n) / n
+    if total <= np.finfo(float).eps * max(1, n) * abs(np.trace(gram)) / n:
+        return np.zeros(pool.shape[1] + 1)
+    projected = np.einsum("ij,ij->j", b, gram @ b) @ pool / n
+    projected = np.maximum(projected, 0)
+    residual = max(0.0, total - projected.sum())
+    if residual < 1e-12 * total:
+        residual = 0.0
+    return np.append(projected, residual)
+
+
+def shares(energy):
+    return 100 * energy / energy.sum() if energy.sum() > 0 else None
+
+
+def leader(basis, energy):
+    totals = Counter()
+    for (step, kind), x in zip(basis[2], energy):
+        if kind != "combination":
+            totals[step] += x
+    best = totals.most_common(2)
+    if not best or best[0][1] <= 1e-10 * sum(energy):
+        return ""
+    if len(best) > 1 and math.isclose(best[0][1], best[1][1], rel_tol=1e-9):
+        return ""
+    return best[0][0]
+
+
+def share_table(dataset, outcome, basis, energy, noise, resamples):
+    import numpy as np
+
+    pct = shares(energy)
+    draws = [x for a in resamples if (x := shares(a)) is not None]
+    bounds = (
+        np.percentile(draws, [2.5, 97.5], axis=0)
+        if len(draws) >= 20 and len(draws) >= 0.9 * len(resamples)
+        else None
+    )
+    for i, (step, component) in enumerate(basis[2]):
+        yield dict(
+            dataset=dataset,
+            outcome=outcome,
+            step=step,
+            component=component,
+            variance=float(energy[i]),
+            total=float(energy.sum()),
+            share_pct=float(pct[i]) if pct is not None else "",
+            low95=float(bounds[0, i]) if bounds is not None and pct is not None else "",
+            high95=float(bounds[1, i])
+            if bounds is not None and pct is not None
+            else "",
+            bootstrap_valid=len(draws),
+            bootstrap_attempted=len(resamples),
+            split_variance=float(noise[i]) if noise is not None else "",
+            noise_pct_of_total=float(100 * noise[i] / energy.sum())
+            if noise is not None and pct is not None
+            else "",
+            split_scale="half-depth diagnostic"
+            if outcome in ("zeros", "richness", "detection", "findings", "effects")
+            else "full-depth approximation",
+        )

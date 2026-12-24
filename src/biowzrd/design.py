@@ -1,11 +1,46 @@
-"""Build a reproducible, one-step-at-a-time plan without launching external workflows."""
+"""Build a one-step or joint plan without launching external workflows."""
 
 import json
+import math
 import random
 from collections import defaultdict
 
 from . import reads, reports, tables, tools
 from .sensitivity import catalog
+
+
+def configurations(options, compatible, seed, limit):
+    """Visit combinations in a seeded random order without replacement."""
+    if not 2 <= limit <= 4096:
+        raise ValueError("Choose --max-pipelines between 2 and 4096")
+    size = math.prod(map(len, options.values()))
+    if size > 2**63 - 1:
+        raise ValueError("Reduce the number of grid options")
+    rng = random.Random(seed)
+    plans = []
+    # A lazy Fisher-Yates shuffle avoids materializing a large product.
+    moved = {}
+    for i in range(min(size, 250000)):
+        j = rng.randrange(i, size)
+        index = moved.get(j, j)
+        moved[j] = moved.pop(i, i)
+        value = index
+        plan = {}
+        for name, levels in options.items():
+            value, k = divmod(value, len(levels))
+            plan[name] = levels[k]
+        if compatible(plan):
+            plans.append((index, plan))
+            if len(plans) == limit:
+                break
+    else:
+        if size > 250000:
+            raise ValueError(
+                "Too many incompatible configurations. Simplify choices or lower --max-pipelines."
+            )
+    if len(plans) < 2:
+        raise ValueError("At least two compatible pipelines are required")
+    return [plan for _, plan in sorted(plans)]
 
 
 def plan(
@@ -20,6 +55,8 @@ def plan(
     already_trimmed=False,
     profile="docker",
     split_reads=False,
+    joint=False,
+    max_pipelines=360,
 ):
     if not 1 <= backgrounds <= 100 or not dataset.strip():
         raise ValueError("Choose 1 to 100 backgrounds and a dataset label")
@@ -34,6 +71,9 @@ def plan(
         raise ValueError("Primer flags require --ampliseq")
     sections = {"steps": menu}
     settings = dict(seed=seed, assay=assay, dataset=dataset)
+    settings.update(joint=joint, max_pipelines=max_pipelines)
+    if joint and not choices:
+        raise ValueError("Joint design requires --choices")
     if choices:
         settings["choices_sha256"] = reads.fingerprint(choices)
         options = defaultdict(list)
@@ -74,7 +114,26 @@ def plan(
         rng = random.Random(seed)
         rows = []
         skipped = []
-        for bg in range(1, backgrounds + 1):
+        if joint:
+            grid = configurations(options, compatible, seed, max_pipelines)
+            for i, config in enumerate(grid, 1):
+                for role in ("choice", "half1", "half2"):
+                    rows.append(
+                        dict(
+                            run=f"R{len(rows) + 1:06d}",
+                            dataset=dataset,
+                            background=str(i),
+                            step="joint",
+                            tool="pipeline",
+                            setting=str(i),
+                            role=role,
+                            reason="Joint preprocessing grid",
+                            configuration=json.dumps(
+                                {k: v["id"] for k, v in config.items()}, sort_keys=True
+                            ),
+                        )
+                    )
+        for bg in range(1, 1 if joint else backgrounds + 1):
             for _ in range(1000):
                 base = {k: rng.choice(v) for k, v in options.items()}
                 if compatible(base):
@@ -148,7 +207,9 @@ def plan(
                     else "Use the design table to run each choice."
                 ),
                 "This is a plan. No external tool was run. Record a reason for every setting. Combine inseparable choices in one step and encode incompatible ID pairs in excludes.",
-                "Run each configuration on identical inputs. Use independent reruns and complementary random halves for the control roles. Keep failed runs in the manifest.",
+                "One full run and two complementary half controls per pipeline when available. Import design.tsv with choices.tsv and counts.tsv."
+                if joint
+                else "Run each configuration on identical inputs. Use independent reruns and complementary random halves for the control roles. Keep failed runs in the manifest.",
             ],
             settings,
         )
