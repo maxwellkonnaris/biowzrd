@@ -3,132 +3,126 @@
 import json
 import math
 import random
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 from . import reads, reports, tables, tools
 from .sensitivity import catalog
 
 
 def configurations(options, compatible, seed, limit):
-    """Enumerate feasible designs or balance a seeded pool of distinct neighbors."""
+    """Draw without replacement, then balance each factor independently."""
     if not 2 <= limit <= 4096:
         raise ValueError("Choose --max-pipelines between 2 and 4096")
     size = math.prod(map(len, options.values()))
     if size > 2**63 - 1:
         raise ValueError("Reduce the number of grid options")
     rng = random.Random(seed)
-    plans = {}
-    capacity = max(limit + 1, min(8192, max(512, limit * 12)))
-    # A lazy Fisher-Yates shuffle avoids materializing a large product.
+    widths = list(map(len, options.values()))
+    strides = [math.prod(widths[:k]) for k in range(len(widths))]
+
+    def decode(i):
+        return {k: v[(i // s) % len(v)] for (k, v), s in zip(options.items(), strides)}
+
+    # A lazy shuffle permits large products with compatibility constraints.
+    picked = {}
     moved = {}
     for i in range(min(size, 250000)):
         j = rng.randrange(i, size)
         index = moved.get(j, j)
         moved[j] = moved.pop(i, i)
-        value = index
-        plan = {}
-        for name, levels in options.items():
-            value, k = divmod(value, len(levels))
-            plan[name] = levels[k]
+        plan = decode(index)
         if compatible(plan):
-            plans[index] = plan
-            if len(plans) >= capacity:
+            if len(picked) == limit:
                 break
+            picked[index] = plan
     else:
         if size > 250000:
             raise ValueError(
                 "Too many incompatible configurations. Simplify choices or lower --max-pipelines."
             )
-    if len(plans) < 2:
-        raise ValueError("At least two compatible pipelines are required")
-    if len(plans) <= limit:
-        return [plans[i] for i in sorted(plans)]
-    widths = list(map(len, options.values()))
-    strides = [math.prod(widths[:k]) for k in range(len(widths))]
+        if len(picked) < 2:
+            raise ValueError("At least two compatible pipelines are required")
+        return [picked[i] for i in sorted(picked)]
 
-    def digits(i):
-        return tuple((i // s) % w for w, s in zip(widths, strides))
-
-    # Add nearby alternatives when the product dwarfs the candidate pool.
-    if size > capacity:
-        for i in list(plans)[: min(limit, 512)]:
-            for k, (name, levels) in enumerate(options.items()):
-                old = digits(i)[k]
-                alt = rng.randrange(len(levels))
-                j = i + (alt - old) * strides[k]
-                candidate = {**plans[i], name: levels[alt]}
-                if j not in plans and compatible(candidate):
-                    plans[j] = candidate
-    levels = {i: digits(i) for i in plans}
-    counts = [Counter() for _ in widths]
-    matches = Counter()
-    picked = set()
-
-    def neighbors(key):
-        return [key[:k] + (-1,) + key[k + 1 :] for k in range(len(widths))]
-
-    from itertools import combinations
-
-    pair_counts = Counter()
-
-    def crossed(key):
-        return combinations(enumerate(key), 2)
-
-    coverage = Counter()
-
-    def score(i):
-        key = levels[i]
-        imbalance = sum(c[v] for c, v in zip(counts, key))
-        return (
-            imbalance
-            + 0.18 * sum(pair_counts[x] for x in crossed(key))
-            - 1.1
-            * min(
-                4,
-                sum(
-                    matches[x] * (1 + 1.5 / (1 + coverage[k]))
-                    for k, x in enumerate(neighbors(key))
-                ),
-            )
-        )
-
-    candidates = list(plans)
-    for _ in range(limit):
-        pool = candidates if len(candidates) <= 800 else rng.sample(candidates, 800)
-        i = min(pool, key=score)
-        candidates.remove(i)
-        picked.add(i)
-        for k, x in enumerate(neighbors(levels[i])):
-            coverage[k] += matches[x]
-        matches.update(neighbors(levels[i]))
-        pair_counts.update(crossed(levels[i]))
-        for c, v in zip(counts, levels[i]):
-            c[v] += 1
-    # Swap only one setting at a time to repair marginal imbalance.
-    for k, (width, stride, c) in enumerate(zip(widths, strides, counts)):
+    # Swap one coordinate at a time. Other margins stay fixed. No pair scores.
+    for width, stride in zip(widths, strides):
+        if width < 2:
+            continue
+        groups = defaultdict(list)
+        for i in picked:
+            groups[(i // stride) % width].append(i)
+        for indices in groups.values():
+            rng.shuffle(indices)
+        levels = list(range(width))
+        rng.shuffle(levels)
         for _ in range(limit):
-            lo = min(range(width), key=lambda v: c[v])
-            hi = max(range(width), key=lambda v: c[v])
-            if c[hi] - c[lo] <= 1:
+            levels.sort(key=lambda v: len(groups[v]))
+            changed = False
+            for hi in reversed(levels):
+                if len(groups[hi]) - len(groups[levels[0]]) <= 1:
+                    break
+                for lo in levels:
+                    if len(groups[hi]) - len(groups[lo]) <= 1:
+                        break
+                    for i in groups[hi]:
+                        j = i + (lo - hi) * stride
+                        if j not in picked and compatible(plan := decode(j)):
+                            picked.pop(i)
+                            picked[j] = plan
+                            groups[hi].remove(i)
+                            groups[lo].append(j)
+                            changed = True
+                            break
+                    if changed:
+                        break
+                if changed:
+                    break
+            if not changed:
                 break
-            swaps = [
-                (i, i + (lo - hi) * stride)
-                for i in sorted(picked)
-                if levels[i][k] == hi
-            ]
-            feasible = [(i, j) for i, j in swaps if j in plans and j not in picked]
-            if not feasible:
-                break
-            i, j = min(feasible, key=lambda pair: score(pair[1]) - score(pair[0]))
-            picked.remove(i)
-            picked.add(j)
-            matches.subtract(neighbors(levels[i]))
-            pair_counts.subtract(crossed(levels[i]))
-            pair_counts.update(crossed(levels[j]))
-            matches.update(neighbors(levels[j]))
-            c[hi] -= 1
-            c[lo] += 1
-    return [plans[i] for i in sorted(picked)]
+    return [picked[i] for i in sorted(picked)]
+
+
+def joint_runs(options, compatible, seed, limit, matched_runs):
+    """Freeze the estimation sample before choosing any extra comparisons."""
+    if not 0 <= matched_runs <= 4096:
+        raise ValueError("Choose --matched-runs between 0 and 4096")
+    grid = configurations(options, compatible, seed, limit)
+    for i, config in enumerate(grid, 1):
+        for role in ("choice", "half1", "half2"):
+            yield i, config, role
+    if (
+        not matched_runs
+        or len(grid) < limit
+        or math.prod(map(len, options.values())) == len(grid)
+    ):
+        return
+    rng = random.Random(f"{seed}:matched")
+
+    def key(config):
+        return tuple(v["id"] if isinstance(v, dict) else v for v in config.values())
+
+    used = {key(c) for c in grid}
+
+    def alternatives(step):
+        levels = list(options[step])
+        for base in rng.sample(grid, len(grid)):
+            rng.shuffle(levels)
+            for value in levels:
+                candidate = {**base, step: value}
+                if key(candidate) not in used and compatible(candidate):
+                    yield candidate
+
+    # Rotate across steps, always matching one of the original pipelines.
+    steps = [s for s, v in options.items() if len(v) > 1]
+    rng.shuffle(steps)
+    queue = [alternatives(s) for s in steps]
+    while queue and len(used) - len(grid) < matched_runs:
+        candidates = queue.pop(0)
+        candidate = next(candidates, None)
+        if candidate is not None:
+            used.add(key(candidate))
+            yield len(used), candidate, "matched"
+            queue.append(candidates)
 
 
 def plan(
@@ -145,6 +139,7 @@ def plan(
     split_reads=False,
     joint=False,
     max_pipelines=360,
+    matched_runs=20,
 ):
     if not 1 <= backgrounds <= 100 or not dataset.strip():
         raise ValueError("Choose 1 to 100 backgrounds and a dataset label")
@@ -159,7 +154,7 @@ def plan(
         raise ValueError("Primer flags require --ampliseq")
     sections = {"steps": menu}
     settings = dict(seed=seed, assay=assay, dataset=dataset)
-    settings.update(joint=joint, max_pipelines=max_pipelines)
+    settings.update(joint=joint, max_pipelines=max_pipelines, matched_runs=matched_runs)
     if joint and not choices:
         raise ValueError("Joint design requires --choices")
     if choices:
@@ -203,24 +198,26 @@ def plan(
         rows = []
         skipped = []
         if joint:
-            grid = configurations(options, compatible, seed, max_pipelines)
-            for i, config in enumerate(grid, 1):
-                for role in ("choice", "half1", "half2"):
-                    rows.append(
-                        dict(
-                            run=f"R{len(rows) + 1:06d}",
-                            dataset=dataset,
-                            background=str(i),
-                            step="joint",
-                            tool="pipeline",
-                            setting=str(i),
-                            role=role,
-                            reason="Joint preprocessing grid",
-                            configuration=json.dumps(
-                                {k: v["id"] for k, v in config.items()}, sort_keys=True
-                            ),
-                        )
+            for i, config, role in joint_runs(
+                options, compatible, seed, max_pipelines, matched_runs
+            ):
+                rows.append(
+                    dict(
+                        run=f"R{len(rows) + 1:06d}",
+                        dataset=dataset,
+                        background=str(i),
+                        step="joint",
+                        tool="pipeline",
+                        setting=str(i),
+                        role=role,
+                        reason="One-step comparison only"
+                        if role == "matched"
+                        else "Joint preprocessing grid",
+                        configuration=json.dumps(
+                            {k: v["id"] for k, v in config.items()}, sort_keys=True
+                        ),
                     )
+                )
         for bg in range(1, 1 if joint else backgrounds + 1):
             for _ in range(1000):
                 base = {k: rng.choice(v) for k, v in options.items()}
@@ -295,7 +292,7 @@ def plan(
                     else "Use the design table to run each choice."
                 ),
                 "This is a plan. No external tool was run. Record a reason for every setting. Combine inseparable choices in one step and encode incompatible ID pairs in excludes.",
-                "One full run and two complementary half controls per pipeline when available. Import design.tsv with choices.tsv and counts.tsv."
+                "Each estimation pipeline has two complementary half controls when available. Matched runs are additional full inputs for one-step comparisons only. Import design.tsv with choices.tsv and counts.tsv."
                 if joint
                 else "Run each configuration on identical inputs. Use independent reruns and complementary random halves for the control roles. Keep failed runs in the manifest.",
             ],

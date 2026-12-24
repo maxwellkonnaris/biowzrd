@@ -57,6 +57,12 @@ def normalize(design, folder):
         seen.add(key)
         rows[run] = config
     for d, c, role in seen:
+        if role == "matched":
+            if (d, c, "choice") in seen:
+                raise ValueError(
+                    "Matched configurations must be distinct from estimation pipelines"
+                )
+            continue
         if (d, c, "choice") not in seen:
             raise ValueError(
                 "Every joint control must match a full choice configuration"
@@ -234,12 +240,16 @@ def partition(
             )
     table = list(spread.share_table(d, metric, basis, mean, reference, samples))
     for i, row in enumerate(table):
+        row["sensitivity_low"] = row["low95"]
+        row["sensitivity_high"] = row["high95"]
+        if partial or metric == "findings":
+            row["low95"] = row["high95"] = ""
         row.update(
             raw_share_pct=float(100 * raw[i] / raw.sum()) if raw.sum() else "",
             chance_removed_pp=float(100 * max(0, raw[i] - mean[i]) / raw.sum())
             if raw.sum()
             else "",
-            interval_scope="biological units and pipeline weights"
+            interval_scope="sensitivity to these pipelines and biological units"
             if partial
             else "biological units",
         )
@@ -363,6 +373,7 @@ def diagnostics(
     out,
     matched,
     traces,
+    primary_count,
 ):
     by_run = defaultdict(list)
     for r in tracking:
@@ -382,7 +393,12 @@ def diagnostics(
     # Run-local trace codes use different labels. Reindex onto shared coordinates.
     import numpy as np
 
-    codes = {f: i for i, f in enumerate(features, 1)}
+    codes = {
+        f: i
+        for i, f in enumerate(
+            sorted({f for x in full for row in x.values() for f in row}), 1
+        )
+    }
     translation = {
         run: np.array([codes.get(f, 0) for f in traces[run][0]], dtype=np.int32)
         for run in ids
@@ -530,6 +546,8 @@ def diagnostics(
                     events=count,
                 )
             )
+    # Option averages describe only the estimation sample.
+    configs = configs[:primary_count]
     for step in sorted(configs[0]):
         options = sorted({c[step] for c in configs})
         if len(options) < 2:
@@ -621,8 +639,10 @@ def profiles(d, ids, full, features, groups, sections, out, case):
             group = groups.get((d, sample))
             if group:
                 by_group[group].update(row)
-                for f in row:
-                    seen[group].setdefault(f, run)
+        for group, totals_in_group in by_group.items():
+            for f, count in totals_in_group.items():
+                if count >= 10:
+                    seen[group].setdefault(f, (run, count))
         totals.append((total, by_group))
     for run, (total, by_group) in zip(ids, totals):
         for f in features:
@@ -651,7 +671,8 @@ def profiles(d, ids, full, features, groups, sections, out, case):
                         feature=f,
                         run=run,
                         zero_group=flag,
-                        present_elsewhere=", ".join(seen[g][f] for g in flags),
+                        present_elsewhere=", ".join(seen[g][f][0] for g in flags),
+                        supporting_reads=", ".join(str(seen[g][f][1]) for g in flags),
                         state=state,
                         log2_effect=effect,
                         q=q,
@@ -686,6 +707,8 @@ def findings(
     out,
     warnings,
     features,
+    comparison_ids,
+    comparison_configs,
 ):
     import numpy as np
 
@@ -715,21 +738,38 @@ def findings(
 
     fits = fits_for(ids)
     halves = [fits_for(h) for h in controls]
+    estimation_ids = set(ids)
+    significant = sorted(
+        {
+            r["feature"]
+            for r in sections["pipeline_effects"]
+            if r["dataset"] == d
+            and r["role"] == "choice"
+            and r["run"] in estimation_ids
+            and r["p_adj_bh"] != ""
+            and r["p_adj_bh"] < 0.05
+        }
+    )
+    # Keep one-step changes for discoveries in either compared run, including extras.
+    compared = fits + fits_for(comparison_ids[len(ids) :])
     out["finding_changes"].extend(
-        stability.finding_changes(d, ids, configs, fits, matched, halves)
+        r
+        for r in stability.finding_changes(
+            d, comparison_ids, comparison_configs, compared, matched, halves
+        )
+        if r["call_a"] in (-1, 1) or r["call_b"] in (-1, 1)
     )
     common = sorted(set.intersection(*(set(lookup[i]) for i in ids)))
     out["finding_coverage"].append(
         dict(
             dataset=d,
             common_features=len(common),
-            share_features=len(features),
+            share_features=len(significant),
+            detection_features=len(features),
             tested_union=len(set.union(*(set(lookup[i]) for i in ids))),
             pipelines=len(ids),
-            significant_features=len(
-                {f for i in ids for f, (_, v) in lookup[i].items() if v}
-            ),
-            unavailable=sum(len(set(features) - r.keys()) for r in fits),
+            significant_features=len(significant),
+            unavailable=sum(len(set(significant) - r.keys()) for r in fits),
         )
     )
 
@@ -753,16 +793,29 @@ def findings(
         z = (y - y[:1]).reshape(len(ids), -1)
         return z @ z.T
 
-    panels = {"findings": features, "effects": common}
+    panels = {"effects": common}
+    if significant:
+        panels["findings"] = significant
+    else:
+        warnings.append(
+            f"{d} · No feature reached BH-adjusted p below 0.05 in an estimation pipeline. No findings share was calculated. See detection for changes in presence."
+        )
+    required = sorted(set(common) | set(significant))
     draws = defaultdict(list)
-    if opts["finding_draws"]:
+    if opts["finding_draws"] and required:
         for i, (covered, trial) in enumerate(
             stability.finding_resamples(
-                folder, d, ids, matrices, features, opts, include_absent=True
+                folder,
+                d,
+                ids,
+                matrices,
+                required,
+                opts,
+                include_absent=bool(significant),
             ),
             1,
         ):
-            status = {}
+            status = {"effects": "unavailable", "findings": "no significant features"}
             for metric, panel in panels.items():
                 y = encode(trial, metric, panel) if panel else None
                 status[metric] = "refitted" if y is not None else "unavailable"
@@ -771,14 +824,14 @@ def findings(
                 dict(
                     dataset=d,
                     draw=i,
-                    required=len(features),
+                    required=len(required),
                     present_in_all=covered,
                     **status,
                 )
             )
-    else:
+    elif not opts["finding_draws"] and required:
         warnings.append(
-            f"{d} · Finding intervals need --finding-draws to refit ALDEx3 on resampled biological units."
+            f"{d} · ALDEx3 sensitivity ranges need --finding-draws to refit ALDEx3 on resampled biological units."
         )
     for metric, panel in panels.items():
         y = encode(fits, metric, panel) if panel else None
@@ -927,14 +980,44 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 warnings.append(
                     f"{d} · {count} pipelines have a sample half below {spread.LOW_HALF_DEPTH} assigned counts."
                 )
-        matched = list(contrasts(configs))
+        extra = [
+            r["run"]
+            for r in rows
+            if r["role"] == "matched" and matrices.get(r["run"], {}).get("final")
+        ]
+        if any(set(matrices[run]["final"]) != set(names) for run in extra):
+            raise ValueError(
+                "Matched comparisons require the same sample IDs as the estimation grid"
+            )
+        comparison_ids = ids + extra
+        comparison_configs = [configs_by_run[i] for i in comparison_ids]
+        matched = [
+            (step, i, j) for step, i, j in contrasts(comparison_configs) if i < len(ids)
+        ]
+        linked_extras = {j for _, _, j in matched if j >= len(ids)}
+        if len(linked_extras) != len(extra):
+            warnings.append(
+                f"{d} · Some extra runs have no usable one-step match. They are excluded from the comparisons."
+            )
+        for step, i, j in matched:
+            out["matched_pairs"].append(
+                dict(
+                    dataset=d,
+                    step=step,
+                    run_a=comparison_ids[i],
+                    run_b=comparison_ids[j],
+                    extra=j >= len(ids),
+                    option_a=option_text(comparison_configs[i][step]),
+                    option_b=option_text(comparison_configs[j][step]),
+                )
+            )
         if d not in depth_only:
             profiles(d, ids, full, features, groups, sections, out, opts["case"])
             diagnostics(
                 d,
-                ids,
-                configs,
-                full,
+                comparison_ids,
+                comparison_configs,
+                full + [clean(i) for i in extra],
                 features,
                 names,
                 groups,
@@ -943,6 +1026,7 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 out,
                 matched,
                 traces or {},
+                len(ids),
             )
         size = math.prod(len({c[k] for c in configs}) for k in configs[0])
         if not matched:
@@ -954,6 +1038,8 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 dataset=d,
                 pipelines=len(ids),
                 planned=len(planned),
+                matched_runs=len(extra),
+                extra_pairs=sum(j >= len(ids) for _, _, j in matched),
                 observed_product=size,
                 samples=len(names),
                 features=len(features) if d not in depth_only else "",
@@ -1026,6 +1112,8 @@ def analyze(folder, design, matrices, blocks, opts, sections, depth_only, traces
                 out,
                 warnings,
                 features,
+                comparison_ids,
+                comparison_configs,
             )
     magnitudes = {
         (r["dataset"], r["step"], r["component"]): r for r in out["matched_magnitudes"]
@@ -1051,6 +1139,7 @@ def report(root, summary, opts, sections):
     from . import reports
 
     summary["pipelines"] = sum(r["role"] == "choice" for r in sections["design"])
+    summary["matched_runs"] = sum(r["role"] == "matched" for r in sections["design"])
     detail = {"datasets": sorted({r["dataset"] for r in sections["design"]})}
     # Store each feature name once, including features beyond table previews.
     lookup = defaultdict(dict)
@@ -1060,6 +1149,8 @@ def report(root, summary, opts, sections):
             [r[k] for k in ("run", "reads", "state", "zero_group", "log2_effect", "q")]
         )
     for r in sections.get("read_fates", []):
+        if r["feature"] not in lookup[r["dataset"]]:
+            continue
         lookup[r["dataset"]][r["feature"]][1].append(
             [
                 r[k]
@@ -1099,6 +1190,7 @@ def report(root, summary, opts, sections):
             detail[name] = rows
         elif name in (
             "feature_losses",
+            "matched_pairs",
             "group_zeros",
             "finding_bootstrap",
             "processing_zeros",
@@ -1133,11 +1225,11 @@ def report(root, summary, opts, sections):
         summary,
         {},
         [
-            "Every observed full pipeline has equal weight. Method and nested setting contrasts are orthogonalized symmetrically. The remainder includes nonadditivity, unresolved variation and any chance adjustment.",
+            "Only estimation pipelines enter shares, each with equal weight. Extra matched runs contribute only to one-step comparisons. Method and nested setting contrasts are orthogonalized symmetrically. The remainder includes nonadditivity, unresolved variation and any chance adjustment.",
             "Missing bars indicate zero total variation or insufficient support. Noise is the split-difference contribution divided by observed total variation. It is not subtracted and may exceed 100%. Detection and finding controls are half-depth diagnostics.",
             "For incomplete grids we subtract the estimated chance contribution of each main effect using residual variance per degree of freedom. Shares removed from main effects go to the remainder. This approximation assumes exchangeable residuals. Saturated grids cannot be corrected.",
-            "Incomplete grids also resample pipeline weights. These intervals reflect sensitivity to the observed pipelines and cannot recover missing settings. Intervals resample biological units with matched pipelines together. At least six units and 20 draws are required. ALDEx3 intervals require explicit --finding-draws refits.",
-            "Findings use equal distances between significant, not significant and undetected. Failed tests have no state. Effect sizes require common numerical estimates. A missing group can inflate an estimated effect without proving it is spurious.",
+            "Sensitivity to these pipelines shows the central resampling range. It is not calibrated for full-grid coverage. Partial grids vary pipeline weights as well as biological units. At least six units and 20 usable draws are required. ALDEx3 ranges need --finding-draws refits.",
+            "Finding shares use features significant in at least one estimation pipeline. The same panel is used for the halves and resamples. All features remain in detection. The states significant, not significant and undetected have equal distances. Failed tests have no state. Effect sizes require common numerical estimates. A missing group can inflate an estimated effect without proving it is spurious.",
             "A processing zero is absent in one nonempty library but has at least 10 counts with one other choice changed. This does not prove biological absence or a processing error.",
             "Option averages describe observed pipelines. Truth distance is total variation of assigned proportions against supplied truth. Changing database coverage can change assignment without changing the specimen.",
         ],

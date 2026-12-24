@@ -352,6 +352,8 @@ def align_features(design, matrices, mappings):
         for stage, cols in matrices.get(run, {}).items():
             offset = 0 if stage == "immediate" and row["step"] == "primers" else front
             offsets[run, stage] = offset
+            if row.get("role") == "matched":
+                continue
             start = max(start, offset)
             for counts in cols.values():
                 ends = Counter()
@@ -374,6 +376,8 @@ def align_features(design, matrices, mappings):
 
     @lru_cache(maxsize=8192)
     def identify(seq, offset):
+        if offset > start:
+            return "Unassigned"
         region = seq.upper().partition("NNNNNNNNNN")[0][start - offset : stop - offset]
         if len(region) != stop - start or set(region).difference("ACGT"):
             return "Unassigned"
@@ -552,6 +556,7 @@ def sweep(
     joint=False,
     max_pipelines=360,
     traces=None,
+    matched_runs=20,
 ):
     rng = random.Random(seed)
     paired = len(next(iter(raw.values()))[0]) == 2
@@ -708,7 +713,7 @@ def sweep(
 
         def jobs():
             if joint:
-                from .design import configurations
+                from .design import joint_runs
 
                 varying = {k: grid[k] for k in selected}
                 if "errors" in varying and "denoising" not in varying:
@@ -720,18 +725,18 @@ def sweep(
                         "errors" not in varying or plan["denoising"][0] == "DADA2"
                     )
 
-                for i, part in enumerate(
-                    configurations(varying, compatible, seed, max_pipelines), 1
+                for i, part, role in joint_runs(
+                    varying, compatible, seed, max_pipelines, matched_runs
                 ):
-                    for role, source in (("choice", 0), ("half1", 2), ("half2", 3)):
-                        yield (
-                            i,
-                            "joint",
-                            ("pipeline", i),
-                            role,
-                            source,
-                            {**frozen, **part},
-                        )
+                    source = {"half1": 2, "half2": 3}.get(role, 0)
+                    yield (
+                        i,
+                        "joint",
+                        ("pipeline", i),
+                        role,
+                        source,
+                        {**frozen, **part},
+                    )
                 return
             for step in selected:
                 base = dict(frozen)
@@ -817,7 +822,7 @@ def sweep(
                 ref = databases[plan["database"][0]] if databases else reference
                 strict = plan["classifier"][0] == "exact match"
                 output, mapping = project(final, ref, strict)
-                if traces is not None and role == "choice":
+                if traces is not None and role in ("choice", "matched"):
                     prev, _, indices = upstream(source, plan["primers"], choices[:-1])
                     traces[context] = fragment_map(
                         raw, prev, indices, inferred, final, mapping

@@ -50,7 +50,7 @@ def imported(folder, joint=False):
     backgrounds = {}
     for r in design:
         if joint:
-            if r.setdefault("role", "choice") not in ROLES:
+            if r.setdefault("role", "choice") not in (*ROLES, "matched"):
                 raise ValueError("Unknown control role")
             if not isinstance(json.loads(r.get("configuration", "null")), dict):
                 raise ValueError("Joint design requires a configuration object per row")
@@ -282,9 +282,10 @@ def pilot(folder, options, inventory, traces=None):
             options["joint"],
             options["max_pipelines"],
             assignments,
+            options["matched_runs"],
         ):
             run = f"R{len(design) + 1:06d}"
-            if assignments and info["role"] == "choice" and not err:
+            if assignments and info["role"] in ("choice", "matched") and not err:
                 traces[run] = assignments.pop(int(info["background"]))
             design.append(dict(run=run, **info))
             errors[run] = err
@@ -668,10 +669,12 @@ def sensitivity(
     joint=False,
     max_pipelines=360,
     finding_draws=None,
+    matched_runs=20,
 ):
     opts = dict(
         joint=joint,
         max_pipelines=max_pipelines,
+        matched_runs=matched_runs,
         finding_draws=finding_draws,
         assay=assay,
         reads_per_sample=reads_per_sample,
@@ -776,7 +779,11 @@ def sensitivity(
             if not (folder / "counts.tsv").is_file():
                 align = {r["dataset"] for r in design}
             elif not (folder / "feature_map.tsv").is_file():
-                align = sequence_datasets(design, mappings)
+                core=[r for r in design if r["role"]!="matched"]
+                core_ids={r["run"] for r in core}
+                align=sequence_datasets(core,{k:v for k,v in mappings.items() if k[0] in core_ids})
+                if len(core)<len(design) and sequence_datasets(design,mappings)-align:
+                    raise ValueError("Extra runs introduced different DNA lengths. Supply feature_map.tsv to preserve estimation coordinates.")
                 if any(dataset in align for dataset, sample in truth):
                     raise ValueError(
                         "Supply feature_map.tsv to put variable-length sequences and truth.tsv on the same coordinates"
@@ -903,7 +910,10 @@ def sensitivity(
                 run = row["run"]
                 if row["dataset"] in align and run in traces:
                     labels, fragments = traces[run]
-                    traces[run] = ([mappings.get((run, f), f) for f in labels], fragments)
+                    traces[run] = (
+                        [mappings.get((run, f), f) for f in labels],
+                        fragments,
+                    )
 
             extra, joint_warnings = analyze(
                 folder, design, matrices, blocks, opts, sections, depth_only, traces

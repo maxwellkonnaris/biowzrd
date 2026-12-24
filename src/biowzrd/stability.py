@@ -47,7 +47,7 @@ def compare(
     cache = {}
     for row in design:
         if row["role"] != "choice" and not (
-            include_halves and row["role"] in ("half1", "half2")
+            include_halves and row["role"] in ("half1", "half2", "matched")
         ):
             continue
         if row.get("units") == "estimated_counts":
@@ -245,7 +245,11 @@ def finding_changes(d, ids, configs, fits, matched, halves):
                 continue
             split = []
             for k in (i, j):
-                if halves and all(feature in h[k] for h in halves):
+                if (
+                    halves
+                    and k < len(halves[0])
+                    and all(feature in h[k] for h in halves)
+                ):
                     split.append(halves[0][k][feature][1] != halves[1][k][feature][1])
             yield dict(
                 dataset=d,

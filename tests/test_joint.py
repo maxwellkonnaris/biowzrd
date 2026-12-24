@@ -1,5 +1,5 @@
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from itertools import product
 
 import pytest
@@ -187,7 +187,9 @@ def test_import_joint_plan(tmp_path, monkeypatch):
     ):
         data = rows(dest, "shares_" + outcome)
         assert sum(float(r["share_pct"]) for r in data) == pytest.approx(100)
-        assert all(r["low95"] and float(r["split_variance"]) == 0 for r in data)
+        assert all(
+            r["sensitivity_low"] and float(r["split_variance"]) == 0 for r in data
+        )
     assert {
         r["step"] for r in rows(dest, "shares_findings") if float(r["share_pct"]) > 99
     } == {"filtering"}
@@ -289,8 +291,6 @@ def test_uncertain_panel_avoids_ineligible_refits(tmp_path, monkeypatch):
 
 
 def test_balanced_matched_grid():
-    from collections import Counter
-
     options = {
         k: [("level", str(i)) for i in range(n)]
         for k, n in zip("abcde", [5, 4, 4, 3, 2])
@@ -302,8 +302,16 @@ def test_balanced_matched_grid():
             len(hist) == len(options[step])
             and max(hist.values()) - min(hist.values()) <= 1
         )
-    pairs = list(joint.contrasts(grid))
-    assert len(pairs) > 62 and {k for k, i, j in pairs} == set(options)
+    jobs = list(design.joint_runs(options, lambda c: True, 42, 60, 20))
+    assert [c for _, c, r in jobs if r == "choice"] == grid
+    extras = [c for _, c, r in jobs if r == "matched"]
+    assert len(extras) == 20
+    assert len(jobs) == 60 * 3 + 20
+    assert all(
+        any(sum(g[k] != x[k] for k in options) == 1 for g in grid) for x in extras
+    )
+    assert len(set(tuple(x.items()) for x in grid + extras)) == 80
+    assert list(design.joint_runs(options, lambda c: True, 42, 60, 0)) == jobs[:180]
     assert spread.joint_basis(grid) is not None
 
 
@@ -338,7 +346,10 @@ def test_interaction_and_chance_adjustment():
         out,
         [],
     )
-    assert any(r["low95"] != r["high95"] for r in out["shares_counts"])
+    assert any(
+        r["sensitivity_low"] != r["sensitivity_high"] for r in out["shares_counts"]
+    )
+    assert all(r["low95"] == r["high95"] == "" for r in out["shares_counts"])
     assert all("pipeline" in r["interval_scope"] for r in out["shares_counts"])
 
 
@@ -409,7 +420,8 @@ def test_union_includes_dropped_taxa_and_group_zeros(tmp_path, monkeypatch):
     assert states["B", "left"]["state"] == "not detected"
     assert states["B", "right"]["state"] == "not significant"
     assert states["A", "stable"]["zero_group"] == "0"
-    assert rows(dest, "finding_coverage")[0]["share_features"] == "3"
+    assert rows(dest, "finding_coverage")[0]["share_features"] == "2"
+    assert rows(dest, "finding_coverage")[0]["detection_features"] == "3"
     assert rows(dest, "finding_coverage")[0]["common_features"] == "1"
     assert float(rows(dest, "shares_findings")[0]["share_pct"]) == pytest.approx(100)
     assert {r["reason"] for r in rows(dest, "processing_zeros")} == {"unknown"}
@@ -445,3 +457,115 @@ def test_clustering_reassigns_reads_without_changing_depth(tmp_path):
     assert {int(r["assigned"]) for r in rows(d, "pipeline_detection")} == {100}
     assert sum(int(r["reads"]) for r in rows(d, "read_fates")) == 20
     assert float(rows(d, "shares_counts")[0]["reads_moved_pct"]) == pytest.approx(20)
+
+
+def test_comparison_runs_cannot_change_shares_or_feature_universe(tmp_path):
+    core = tmp_path / "core"
+    augmented = tmp_path / "extra"
+    for dest, budget in [(core, 0), (augmented, 5)]:
+        sensitivity.sensitivity(
+            dest,
+            demo=True,
+            joint=True,
+            steps=["trimming", "filtering", "database"],
+            draws=20,
+            max_pipelines=18,
+            matched_runs=budget,
+        )
+    assert {r["matched_runs"] for r in rows(augmented, "grid")} == {"5"}
+    assert any(r["extra"] == "True" for r in rows(augmented, "matched_pairs"))
+    for name in (
+        "option_metrics",
+        "joint_summary",
+        "option_influence",
+        "interactions",
+        "leave_one_out_shares",
+    ):
+        assert rows(core, name) == rows(augmented, name)
+    for path in core.glob("shares_*.tsv"):
+
+        def estimates(dest):
+            return [
+                list(r.items())[: list(r).index("mean_reads_kept")]
+                for r in rows(dest, path.stem)
+            ]
+
+        assert estimates(core) == estimates(augmented)
+    assert "Sensitivity to these pipelines" in (augmented / "report.html").read_text()
+    assert "95% interval" not in (augmented / "report.html").read_text()
+
+
+def test_extra_fragments_do_not_shorten_the_shared_region():
+    design = [dict(run="x", role="choice"), dict(run="y", role="matched")]
+    matrices = {
+        k: {"final": {"s": Counter({"A" * n: 10})}} for k, n in (("x", 130), ("y", 60))
+    }
+    region = amplicons.align_features(design, matrices, {})
+    assert region["end"] == 130
+    assert matrices["y"]["final"]["s"]["Unassigned"] == 10
+
+
+def test_group_zero_requires_ten_reads_in_the_same_group_and_run():
+    groups = {("D", s): g for s, g in zip("abc", "112")}
+    samples = [
+        {"a": {}, "b": {}, "c": {"f": 20}},
+        {"a": {"f": 5}, "b": {"f": 4}, "c": {"f": 20}},
+        {"a": {"f": 4}, "b": {"f": 5}, "c": {"f": 20}},
+    ]
+
+    def flags():
+        out = defaultdict(list)
+        joint.profiles("D", list("ABC"), samples, ["f"], groups, {}, out, None)
+        return out["group_zeros"]
+
+    assert flags() == []
+    samples[2]["b"]["f"] = 6
+    assert [
+        (r["run"], r["zero_group"], r["present_elsewhere"], r["supporting_reads"])
+        for r in flags()
+    ] == [("A", "1", "C", "10")]
+
+
+def test_finding_panel_ignores_matched_and_split_discoveries():
+    design = []
+    matrices = {}
+    effects = []
+    for run, role, a, b in [
+        ("A", "choice", 0, 0),
+        ("B", "choice", 0, 1),
+        ("C", "choice", 1, 0),
+        ("E", "matched", 1, 1),
+        ("H", "half1", 0, 0),
+    ]:
+        config = {"a": ["m", a], "b": ["m", b]}
+        design.append(
+            dict(dataset="D", run=run, role=role, configuration=json.dumps(config))
+        )
+        matrices[run] = {"final": {"s": {"f": 10, "stable": 5}}}
+        for feature in ("f", "stable"):
+            effects.append(
+                dict(
+                    dataset="D",
+                    run=run,
+                    role=role,
+                    feature=feature,
+                    mean_log2_effect=1,
+                    p_adj_bh=0.01 if role != "choice" else 0.6,
+                )
+            )
+    opts = dict(draws=20, seed=42, case="case", finding_draws=None)
+    sections = dict(pipeline_effects=effects, step_reads=[], truth_comparison=[])
+    out, warnings = joint.analyze(None, design, matrices, {}, opts, sections, set())
+    assert "shares_findings" not in out
+    assert any("No feature reached" in w for w in warnings)
+    assert out["finding_coverage"][0]["share_features"] == 0
+    assert "shares_detection" in out
+    assert all(r["run"] != "E" for r in out["taxon_profiles"])
+    assert any(r["run_b"] == "E" for r in out["finding_changes"])
+    effects[0]["p_adj_bh"] = 0.049
+    out, _ = joint.analyze(None, design, matrices, {}, opts, sections, set())
+    assert out["finding_coverage"][0]["share_features"] == 1
+    assert {
+        r["feature"] for r in out["feature_findings"] if r["outcome"] == "findings"
+    } == {"f"}
+    assert sum(r["share_pct"] for r in out["shares_findings"]) == pytest.approx(100)

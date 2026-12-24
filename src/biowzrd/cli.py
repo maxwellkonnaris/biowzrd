@@ -62,7 +62,8 @@ def parser():
 
     def joint_options(c):
         c.add_argument("--joint",action="store_true",help="Compare combinations together and allocate total variation (analysis extra)")
-        c.add_argument("--max-pipelines",type=positive,default=360,help="Seeded cap on distinct joint pipelines, excluding controls")
+        c.add_argument("--max-pipelines",type=positive,default=360,help="Maximum number of balanced estimation pipelines, excluding controls and extra matches")
+        c.add_argument("--matched-runs",type=int,default=20,help="Up to this many extra one-step comparison runs per sampled grid (0 disables)")
     def out(c):
         c.add_argument(
             "-o",

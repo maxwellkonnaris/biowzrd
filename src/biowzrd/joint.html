@@ -13,7 +13,7 @@ input{padding:9px;border:1px solid #a4b6c0;border-radius:7px;font-size:16px;max-
 <p id="scope" class="small"></p><div id="warnings"></div></section>
 <section><h2>What accounts for the variation?</h2><p class="small">Shares divide the observed spread. Split noise is shown separately in percentage points of that same total. Matched comparisons show mean assigned reads per sample, the percentage of input fragments assigned to different features in both runs, the percentage of relative abundance redistributed and the number of features gained or lost. A dash means unavailable.</p>
 <div id="partition" class="wrap"></div><p id="note" class="small"></p></section>
-<section id="explorer"><h2>Follow a taxon or feature</h2><p class="small">Explore every full pipeline. Features may be shared sequence IDs or taxonomic labels.</p>
+<section id="explorer"><h2>Follow a taxon or feature</h2><p class="small">Explore every estimation pipeline. Features may be shared sequence IDs or taxonomic labels.</p>
 <label>Search<input id="search" type="search" placeholder="Type a name or sequence ID"></label>
 <label>Feature<select id="feature"></select></label><div id="profile"></div></section>
 <section id="detection"><h2>How many features were detected?</h2><p class="small">Mean per sample, across pipelines with the listed option. Bars divide the same feature set into detected features and zeros.</p><div class="wrap" id="detChart"></div></section>
@@ -70,7 +70,7 @@ function taxonPage(d,pick){
    box.append(el("h3",f),link,el("p","Detected in "+found+" of "+runs.length+" pipelines."+(report.settings.case?" Significant in "+hits.length+".":"")));
    const missing=runs.filter(r=>r[3]);
    if(missing.length){
-     const n=el("p","All samples in a group have zero counts in "+missing.length+" pipelines despite detection in that group elsewhere. "+(flags.length?flags.length+" significant results have this warning. Check their effect sizes.":"Check the group labels below."));
+     const n=el("p","All samples in a group have zero counts in "+missing.length+" pipelines and at least 10 reads in total in that same group in another estimation pipeline. "+(flags.length?flags.length+" significant results have this warning. Check their effect sizes.":"Check the group labels below."));
      n.className="warn";box.append(n)
    }
    const levels=new Map();
@@ -92,7 +92,7 @@ function taxonPage(d,pick){
      show("Which change produced a zero?",["Step","Present in","Zero in","Sample","Read fate","Destination","Reads"],paths.slice().sort((a,b)=>b[6]-a[6]).slice(0,300));
      if(paths.length>300)box.append(el("small","Showing the largest 300 rows. See read_fates.tsv for all routes."));
    }else box.append(el("p","No matched positive-to-zero comparisons between nonempty libraries for this feature."));
-   show("Every full pipeline",["Run","Reads","State","Zero group","Log₂ effect","BH adjusted p","Settings"],runs.map(r=>[...r,(byRun.get(r[0])||[]).map(o=>o.step+" = "+o.method+" "+o.setting).join(" · ")]));
+   show("Every estimation pipeline",["Run","Reads","State","Zero group","Log₂ effect","BH adjusted p","Settings"],runs.map(r=>[...r,(byRun.get(r[0])||[]).map(o=>o.step+" = "+o.method+" "+o.setting).join(" · ")]));
  }
  function filter(){
     const query=search.value.toLowerCase(),prev=list.value;
@@ -126,7 +126,7 @@ function render(reset){
    else {const n=el("p",msg||warning);n.className="warn";$("warnings").append(n)}
  }
  if(other.length){const box=el("details");box.append(el("summary","Other outcomes and checks ("+other.length+")"));for(const x of other)box.append(el("p",x));$("warnings").append(box)}
- $("scope").textContent=grid?grid.pipelines+" usable full pipelines · "+grid.samples+" samples · "+grid.matched_pairs+" pairs differing at one step · "+report.summary.failed+" failed runs overall":"No complete pipeline grid.";
+ $("scope").textContent=grid?grid.pipelines+" estimation pipelines · "+grid.matched_runs+" extra comparison "+(grid.matched_runs===1?"run":"runs")+" · "+grid.samples+" samples · "+grid.matched_pairs+" one-step pairs · "+report.summary.failed+" failed runs overall":"No complete pipeline grid.";
  if(p.sampling){
    const sum=k=>p.sampling.reduce((a,r)=>a+r[k],0);
    $("scope").textContent+=" · "+sum("analyzed").toLocaleString()+" of "+sum("available").toLocaleString()+" fragments analyzed";
@@ -140,8 +140,8 @@ function render(reset){
    const top=rows.filter(r=>r.step===step).reduce((a,r)=>a+r.variance,0);
    if(!meta.total)text="The tested pipelines produced identical "+label+".";
    else if(!step||overall.component==="combination" && overall.variance>top){
-     text=overall.component==="combination"?"No single step explains as much "+label+" variation as the remainder. ":"No single step leads for "+label+". ";
-     text+=pairs.length && pairs[0].rms_difference_of_differences>1e-9?"Check "+nice(pairs[0].step_a)+" × "+nice(pairs[0].step_b)+" together first.":"Compare more matched combinations before choosing a setting.";
+     text=overall.component==="combination"?"For "+label+", the unexplained remainder exceeds every individual step. ":"No single step leads for "+label+". ";
+     text+=pairs.length && pairs[0].rms_difference_of_differences>1e-9?"Check "+nice(pairs[0].step_a)+" × "+nice(pairs[0].step_b)+" together first.":grid.pipelines<grid.observed_product?"Check coverage of the estimation grid before choosing a setting.":"Review combinations of settings before choosing one.";
    }else{
      const choices=metrics.filter(r=>r.step===step), byMethod=new Map();
      const methodLeads=rows.some(r=>r.step===step&&r.component==="method"&&r.variance>top/2);
@@ -173,25 +173,23 @@ function render(reset){
      text+=meta.changed?"The ranking depends on the options. Recheck the alternatives below.":meta.noise===""?"Check matched split controls before deciding.":meta.noise>=meta.total?"Spread is within the split reference. Check read retention.":"Choose one setting before comparing groups and report it.";
    }
  }
- if(m==="findings" && pick("finding_coverage")[0]?.significant_features===0){
-    text="No feature was significant in any full pipeline. "+(meta?.total?"The changes below reflect detection only. Check which options lose features before interpreting group differences.":"Detection and significance did not change across tested pipelines.");
- }
  $("lead").textContent=text;
- table($("partition"),["Step","Source","Share","% total","95% interval","Noise (pp)","Reads kept","Reads moved","Composition moved","Detections changed","Raw share","Chance removed (pp)"], rows.map(r=>{
+ table($("partition"),["Step","Source","Share","% total",rows[0]?.interval_scope==="biological units"?"Sample sensitivity":"Sensitivity to these pipelines","Noise (pp)","Reads kept","Reads moved","Composition moved","Detections changed","Raw share","Chance removed (pp)"], rows.map(r=>{
    const bar=el("div");bar.className="track "+r.component;const fill=el("i");fill.style.width=(r.share_pct||0)+"%";bar.append(fill);
-   return [r.component==="combination"?"Remainder":nice(r.step),r.component==="combination"?"Combined":nice(r.component),bar,pct(r.share_pct),r.low95===""?"—":pct(r.low95)+" – "+pct(r.high95),decimal(r.noise_pct_of_total),decimal(r.mean_reads_kept),pct(r.reads_moved_pct??""),pct(r.composition_moved_pct),decimal(r.detections_changed),pct(r.raw_share_pct),decimal(r.chance_removed_pp)]
+   return [r.component==="combination"?"Remainder":nice(r.step),r.component==="combination"?"Combined":nice(r.component),bar,pct(r.share_pct),r.sensitivity_low===""?"—":pct(r.sensitivity_low)+" – "+pct(r.sensitivity_high),decimal(r.noise_pct_of_total),decimal(r.mean_reads_kept),pct(r.reads_moved_pct??""),pct(r.composition_moved_pct),decimal(r.detections_changed),pct(r.raw_share_pct),decimal(r.chance_removed_pp)]
  }));
- $("note").textContent=meta?"Total variance "+decimal(meta.total)+" · "+rows[0].split_scale+" · "+rows[0].bootstrap_valid+" of "+rows[0].bootstrap_attempted+" usable bootstrap draws. "+(rows[0].low95===""?"No interval. Check biological replication, variation and bootstrap coverage.":"Intervals resample "+rows[0].interval_scope+"."):"";
+ $("note").textContent=meta?"Total variance "+decimal(meta.total)+" · "+rows[0].split_scale+" · "+rows[0].bootstrap_valid+" of "+rows[0].bootstrap_attempted+" usable bootstrap draws. "+(rows[0].sensitivity_low===""?"No range. Check replication, variation and usable draws.":rows[0].interval_scope==="biological units"?"This range shows how shares change when biological units are resampled.":"This range shows how shares change when biological units are resampled and observed pipelines are reweighted. It cannot establish coverage for untested combinations."):"";
  taxonPage(d,pick);
+ panel("Which pipelines were matched?","Each pair differs at exactly one step. Extra runs enter these comparisons only. Shares, option averages and feature profiles use the estimation sample.","matched_pairs",pick("matched_pairs"));
  panel("Which steps interact?","Ranked by the root mean square difference of differences across four matched pipelines. Values use the outcome’s units and can overlap across pairs. One rectangle is weak evidence.","interactions",pairs,pairs.length>0 && overall?.component==="combination");
- panel("Which results have a group of zeros?","The same group is detected in another pipeline. Check sensitivity before interpreting large effects. This flag alone cannot establish that a finding is false.","group_zeros",pick("group_zeros").sort((a,b)=>Number(b.state==="significant")-Number(a.state==="significant")),["effects","findings"].includes(m));
+ panel("Which results have a group of zeros?","The same group has at least 10 reads in total in another estimation pipeline. Check sensitivity before interpreting large effects. This flag alone cannot establish that a finding is false.","group_zeros",pick("group_zeros").sort((a,b)=>Number(b.state==="significant")-Number(a.state==="significant")),["effects","findings"].includes(m));
  $("detection").hidden=!metrics.length;
  if(metrics.length)table($("detChart"),["Step","Option","Detected","Detected / zero","Zeros","Assigned reads"],metrics.map(r=>{
    const bar=el("div");bar.className="track";bar.style.background="#eed6bc";const fill=el("i");
    fill.style.width=100*r.detected/(r.detected+r.zeros||1)+"%";bar.append(fill);
    return [nice(r.step),r.method+" · "+r.setting,r.detected,bar,r.zeros,r.assigned]
  }));
- panel("Which options change detection?","Means across full pipelines and samples. Zeros use the union of features detected in any full pipeline. Truth distance ranges from 0 for perfect agreement to 1 for no overlap.","option_metrics",pick("option_metrics"),true);
+ panel("Which options change detection?","Means across estimation pipelines and samples. Zeros use the union of features detected in any full pipeline. Truth distance ranges from 0 for perfect agreement to 1 for no overlap.","option_metrics",pick("option_metrics"),true);
  panel("Which option moves closer to the supplied truth?","Negative values mean the second option is closer to the known composition. Only matched comparisons with usable truth in both runs contribute.","truth_changes",pick("truth_changes").sort((a,b)=>a.mean_error_change-b.mean_error_change));
  panel("Does removing an option change the leading step?","Every row omits one method and setting combination. An omission that fixes the original leader is marked separately. See leave_one_out_shares.tsv for all recomputed shares.","option_influence",pick("option_influence").filter(r=>r.outcome===m).sort((a,b)=>Number(b.changed)-Number(a.changed)),!!meta?.changed);
  panel("When do detected features disappear?","Matched comparisons only. Each opportunity has at least 10 counts under A and a nonempty comparison under B. Merged means a mapped denoiser change. Reassigned means another feature received the reads. Mixed means multiple destinations or fates of different types. Unknown means no trace.","zero_rates",pick("zero_rates").sort((a,b)=>b.percent-a.percent),true);
@@ -200,11 +198,11 @@ function render(reset){
  panel("Where is the group gap largest?","Largest minus smallest group mean loss in percentage points, by processing stage. Check sample sizes and baseline depths before interpreting gaps.","loss_gaps",pick("loss_gaps").sort((a,b)=>b.gap_points-a.gap_points));
  panel("Do groups lose different fractions of reads?","Mean percentage lost at each processing stage, conditional on entering that stage. Group differences are descriptive.","group_losses",pick("group_losses"));
  panel("Where were reads lost?","Check the sample and processing stage. Unavailable denominators are omitted.","sample_losses",pick("sample_losses"));
- panel("Which findings depend on a choice?","A and B agree on other steps. Calls −1 and +1 require adjusted p below 0.05. Zero indicates no discovery. Split disagreements are half-depth diagnostics.","finding_changes",pick("finding_changes"),true);
- panel("ALDEx3 coverage","Finding states cover the full feature union. Log₂ effects use only the common full-run panel. Failed tests are unavailable.","finding_coverage",pick("finding_coverage"),["effects","findings"].includes(m));
- panel("Which biological resamples were usable?","Detection states can change on resampling. Numerical effects require every common feature. Draws with zero variation have no percentage split.","finding_bootstrap",pick("finding_bootstrap"));
+ panel("Which findings depend on a choice?","A and B agree on other steps. At least one has a significant result. Extra comparisons do not enter finding shares. Calls −1 and +1 require adjusted p below 0.05. Zero indicates no discovery. Split disagreements are half-depth diagnostics.","finding_changes",pick("finding_changes"),true);
+ panel("ALDEx3 coverage","Finding shares use only features significant in at least one estimation pipeline (BH-adjusted p below 0.05). Detection covers every feature. Log₂ effects require a common tested panel. Failed tests stay unavailable.","finding_coverage",pick("finding_coverage"),["effects","findings"].includes(m));
+ panel("Which biological resamples were usable?","The selected finding panel stays fixed. Detection states can change on resampling. Numerical effects require every common feature. Draws with zero variation have no percentage split.","finding_bootstrap",pick("finding_bootstrap"));
  panel("What changed each feature?","Only features with variable effects or finding states appear. See pipeline_effects.tsv for the individual fits.","feature_findings",pick("feature_findings"));
- panel("Direction and significance","Only full pipelines contribute to these labels.","conclusions",pick("conclusions"));
+ panel("Direction and significance","Only estimation pipelines contribute to these labels.","conclusions",pick("conclusions"));
  panel("How many reads were analyzed?","The same sampled fragments enter all pipelines for each library.","sampling",p.sampling||[]);
  panel("Split coverage","Inspect low-depth halves before interpreting a noise estimate.","split_depth",pick("split_depth").sort((a,b)=>a.min_half_depth-b.min_half_depth));
  panel("Pipeline settings","Use run IDs to look up all settings in pipeline_options.tsv.","pipeline_options",pick("pipeline_options"));
