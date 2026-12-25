@@ -487,7 +487,7 @@ def replay(directory, output, inputs=None):
             raise ValueError("Replay this older sensitivity report with the original Biowzrd build recorded in run.lock.json.")
         if not probe_available():
             raise ImportError(PROBE_INSTALL)
-        from probe_seq.pipelines import replay as probe_replay
+        from probe_sequencing.pipelines import replay as probe_replay
 
         return probe_replay(directory, output, inputs)
     return run(output, inputs=inputs, expected=lock)

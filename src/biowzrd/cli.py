@@ -38,7 +38,7 @@ PROBE_INSTALL = "This command belongs to PROBE. Install it in the same Python en
 
 def probe_available():
     from importlib.util import find_spec
-    return find_spec("probe_seq") is not None
+    return find_spec("probe_sequencing") is not None
 
 
 def positive(value):
@@ -103,7 +103,7 @@ def parser():
     c.add_argument("--plan-id", help="Require the same file list as a previous preview")
     out(c)
     if probe_available():
-        from probe_seq.cli import register
+        from probe_sequencing.cli import register
         register(cmd)
     c = cmd(
         "compare",
@@ -609,7 +609,7 @@ def dispatch(a):
         "fastqc": assays.fastqc,
     }
     if cmd in PROBE_COMMANDS:
-        from probe_seq.cli import dispatch as probe_dispatch
+        from probe_sequencing.cli import dispatch as probe_dispatch
         return probe_dispatch(a)
     if cmd in handlers:
         return handlers[cmd](**{k: v for k, v in vars(a).items() if k not in ("command", "json")})

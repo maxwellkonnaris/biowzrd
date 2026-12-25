@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Connect the preprocessing commands to the renamed `probe-sequencing` package.
+
 * Biowzrd opens on public study acquisition, file checks and study comparison. PROBE owns preprocessing design, sensitivity and benchmarking. Install both in one environment to retain the three CLI commands. Historical reports require their original code version for locked replay.
 
 * Plan median-based 16S cuts, separate no-cut stress runs, report complete workflows after failures, compare genus assignments, and restore split checks, setting omissions, change sizes and fragment tracing. Compare UNOISE minima 8 and 4 with explicit best-hit recruitment.

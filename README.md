@@ -8,7 +8,7 @@
 
 ## Start locally
 
-This is the **0.11.0rc3.dev7** development branch. Use Python 3.10 or later in a fresh environment. From the extracted source folder, run
+This is the **0.11.0rc3.dev8** development branch. Use Python 3.10 or later in a fresh environment. From the extracted source folder, run
 
 ~~~sh
 python -m pip install .
@@ -34,7 +34,7 @@ Open **audit/report.html**. Inspect the flagged libraries and the evidence behin
 
 ## Connect PROBE
 
-[PROBE](https://github.com/maxwellkonnaris/PROBE) owns preprocessing sensitivity, matched benchmarks and experiment design. It also accepts existing run tables and count matrices independently. Install it in the same Python environment and restart the workbench to enable the PROBE tools.
+[PROBE](https://github.com/maxwellkonnaris/PROBE) owns preprocessing sensitivity, matched benchmarks and experiment design. It also accepts existing run tables and count matrices independently. Install the `probe-sequencing` distribution in the same Python environment and restart the workbench to enable the PROBE tools.
 
 ~~~sh
 python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip

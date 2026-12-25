@@ -32,7 +32,7 @@ def test_probe_registration_and_handoff(tmp_path, monkeypatch):
     bridge = SimpleNamespace(
         register=register, dispatch=lambda args: {"from_probe": args.command}
     )
-    monkeypatch.setitem(sys.modules, "probe_seq.cli", bridge)
+    monkeypatch.setitem(sys.modules, "probe_sequencing.cli", bridge)
     monkeypatch.setattr(cli, "probe_available", lambda: True)
     for name in cli.PROBE_COMMANDS:
         args = cli.parser().parse_args([name])
