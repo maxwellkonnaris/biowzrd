@@ -1,170 +1,17 @@
-# Which preprocessing steps move the final counts?
+# Preprocessing sensitivity is now in PROBE
 
-In the workbench, open **Which step changed my counts?**, check **Demo**, and select **Run tool**. For the same two synthetic communities from the command line, run
+[Read the methods, input formats and walkthrough](https://github.com/maxwellkonnaris/PROBE/blob/v0.1.0/docs/sensitivity.md) or [open the soil example](https://github.com/maxwellkonnaris/PROBE/blob/v0.1.0/docs/atacama.ipynb).
 
-~~~sh
-biowzrd sensitivity --demo -o review
-biowzrd verify review
-biowzrd replay review -o repeat
-~~~
-
-Open `review/report.html` offline. The first chart ranks final relative abundance. Click a bar to inspect the tested settings, background range and features. Switch to depth, number of features present or feature counts. Compare the intermediate and final views to see whether downstream processing attenuated a change. Inspect empty samples, missing controls and omissions before interpreting ranks. The [matrix benchmark](benchmark.md) still provides paired tests, detection and profile distances for named pipelines.
-
-## Read the automatic method comparison
-
-The report opens with the largest measured step that has multiple methods in every contributing background, when available. Each bar shows total variance and the percentages explained by differences between method averages and by changing settings within methods. These shares apply to that step and the tested settings. Different levels of filtering stringency can drive large differences. A large percentage can accompany very little total variation.
-
-Select a step to see the following panels. The initial background has the most eligible samples for the selected measure. Change **Background** to inspect another matched configuration.
-
-* **Compare methods and settings** groups all tested choices by method. Shaded rows average settings equally. Assigned, lost and unassigned are totals across samples. Features per sample is the arithmetic mean across samples. Totals include empty samples. Missing accounting stays blank in the exported tables. The within-method variance column uses the selected measure and matched sample weights.
-* **Which samples changed?** automatically compares two method means, or two settings when only one method is available. Choose any two means or settings to see paired values and the signed difference B minus A. Switch between assigned counts, detected features, lost and unassigned counts. The horizontal axis adjusts to the displayed range. Sorting is by absolute difference. Repeated visits are separate rows, not independent replicates.
-* **All settings by sample** compares every choice. The method gap is the maximum minus minimum of the per-sample method means. The last two columns are unweighted components for the selected variance measure. A missing proportion is distinct from an observed zero count.
-* The feature panel separates across- and within-method contributions to count or composition variance. Background rows show how the result changes with the rest of the pipeline. Review failed runs and excluded samples before interpreting rankings.
-
-Save the paired differences, method results or sample comparison directly from the offline report. The complete `method_results.tsv` contains one row per setting and one mean per method, background and stage. The complete `sample_sensitivity.tsv` contains each eligible sample's variance components and weight. Sum the weighted components within a background, then average across eligible backgrounds to reproduce the step totals. The JSON report previews up to 200 rows per summary table. Controls and incomplete choice panels are excluded from method averages. These breakdowns describe preprocessing sensitivity. They do not estimate biological variance or establish accuracy.
-
-## Run on amplicon reads
+Install PROBE in the same Python environment as Biowzrd to keep using `biowzrd sensitivity`, `biowzrd design` and `biowzrd benchmark`. Alternatively, run the corresponding `probe` commands independently.
 
 ~~~sh
-biowzrd sensitivity --inputs reads --backgrounds 2 -o pilot
-biowzrd sensitivity --inputs reads --backgrounds 10 --vsearch --dada2 -o extended
-biowzrd replay extended --inputs reads -o repeated
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip
+probe demo -o example
+probe verify example
 ~~~
 
-Use a dedicated folder of single-end or matched paired FASTQ files, e.g. `S1_R1.fastq.gz` and `S1_R2.fastq.gz`. Keep all outputs outside it. Each pair is one fragment. By default a seeded reservoir selects up to 5,000 fragments per sample without replacement. All input reads are scanned. Mates stay together. Change the cap with --reads-per-sample. The sampling table separates subsampling from later read loss. Memory still grows with retained reads, samples and features. For larger panels use the sparse import below. No external tools are needed for the default demo.
+Existing standalone HTML reports remain readable. Use the original build to replay older runs because the lock checks the exact code fingerprint. New sensitivity runs are owned by PROBE and can be replayed through either installed command.
 
-* The default varies tail trimming, quality filtering, read use for paired libraries and minimum exact-sequence count. These are simple baselines. A minimum count filter does not correct sequencing errors.
-* `--vsearch` adds [VSEARCH](https://github.com/torognes/vsearch) UNOISE and OTU clustering. `--dada2` requires Rscript and [DADA2](https://benjjneb.github.io/dada2/tutorial.html) and adds pooled and independent inference. These options use local installations. They compare the complete adapter behavior including any internal filtering. For separate native paired processing and taxonomic rank selection, see `biowzrd counts-16s --help`.
-* Without a reference, Biowzrd compares a shared window of up to 200 forward bases. It assumes a common amplicon start and orientation. It compensates for known native fixed-front trims and stops before a joined mate. The start is the latest retained start. The end must be covered by at least 95% of counted reads in every nonempty sample, run and stage, including controls. The 200-base cap, 95% coverage and 50-base minimum are practical defaults, not biological thresholds. Short and ambiguous windows are Unassigned. If fewer than 50 shared bases remain, only depth is ranked. Individual matrices then retain their original features.
+## Maintaining shared adapters
 
-  The same window defines features for the analysis, ALDEx3 and exports. The SR identifiers refer to exact shared sequences. See `shared_regions.tsv` for one-based inclusive coordinates, `feature_map.tsv` for original identifiers and `sample_metrics.tsv` for retained and unassigned counts. Sequences identical in the window may differ elsewhere. A shared sequence cannot establish species identity. Do not combine loci, orientations or unknown offsets. Use externally aligned counts or a reference if the assumed common start is inappropriate.
-
-* For a common target supply `reference.tsv` with columns `sequence shared` and optional `database`. Use small same-region ACGT references with comparable labels. The default accepts one unambiguous label matching the observed prefix and, for joined mates, suffix. Ambiguous and missing labels go to Unassigned. This is a matching diagnostic, not a trained classifier. For large reference collections import externally assigned features.
-* To compare primer removal supply `primers.tsv` with column `primer` and one ACGT string per mate in observed orientation. Multiple named reference sets enable the database comparison. Supply `blocks.tsv` for repeated donors, using dataset name `Reads` for a FASTQ folder.
-
-Try all ten pilot steps with the included primer and reference examples and both optional tools.
-
-~~~sh
-biowzrd sensitivity --demo --vsearch --dada2 --backgrounds 2 --steps primers trimming filtering read_use errors denoising chimera database classifier offtarget -o all-steps
-~~~
-
-The extra contrasts cover fixed versus anchored primer removal, DADA2 error-learning input order, UCHIME versus no removal, two reference sets, exact versus prefix matching and a minimum-length screen. Length alone cannot establish off-target identity. The pilot randomizes the core background settings with a fixed seed, uses simple frequency filters outside the denoising sweep, and holds optional stages at baseline except when tested. The errors sweep fixes DADA2. Cached upstream results are reused within a background. The recorded configuration is authoritative. Changing the settings or their range changes the target of the comparison.
-
-## Choose the FASTQ settings
-
-Put a tab-separated `choices.tsv` in the FASTQ folder. Biowzrd reads it automatically. The schema matches the planner. This example uses the native runner.
-
-~~~tsv
-id	step	tool	setting	reason
-t0	trimming	none	0	Untrimmed comparison
-t1	trimming	fixed tail	10	Remove a fixed tail
-t2	trimming	truncate	120	Compare fixed length
-f1	filtering	expected errors	1	Stricter error budget
-f2	filtering	expected errors	2	Looser error budget
-~~~
-
-A step with one level is fixed. Steps with multiple levels are swept unless you specify `--steps`. Unlisted steps retain their built-in background choices. To freeze those, include a single row for each. Optional `excludes` lists incompatible IDs separated by spaces. The runner validates available methods. Other native options include `fixed front`, `quality tail`, `mean quality`, `read_use` with `forward`, `overlap`, `exact overlap` or `join`, and `minimum_count` with `exact minimum`. Forward and join take setting 0. Overlap settings specify minimum overlap length. The legacy `denoising` step name still works.
-
-The paired overlap baseline tests ungapped suffix and prefix overlaps from longest to shortest. It accepts up to 10% mismatches by default and chooses the higher-quality base at disagreements, with forward ties. Use `--max-mismatch-rate 0` for exact matching. Increased retention alone does not validate merge accuracy. For native paired DADA2 processing use `counts-16s`.
-
-## Does my conclusion survive?
-
-For a two-group contrast add `groups.tsv` with columns `dataset sample group` and optional `pair`. Use dataset `Reads` in FASTQ mode. Provide all biological samples once and at least two independent units per group. Repeated pairs require one case and one control per pair. If you supply blocks, use the same pair IDs. Run in an R environment containing ALDEx3.
-
-~~~sh
-biowzrd sensitivity --inputs completed --case treated --control baseline --da-draws 128 --gamma 0.5 -o conclusions
-~~~
-
-The optional analysis uses the existing ALDEx3 bridge, log2 case-minus-control effects, the specified scale uncertainty, HC3 tests and BH adjustment within each run. It uses final observed integer counts and excludes controls and accounting rows. Identical inputs reuse a fit. The report and `conclusions.tsv` show tests available out of planned choices, positive and negative directions and adjusted p below 0.05. Inspect `pipeline_effects.tsv` and `conclusion_runs.tsv` for details. Missing features, failed fits and empty samples cannot count as confirmation. The default scale uncertainty is 0.5. Set `--gamma 0` explicitly to omit scale uncertainty. “Direction reverses” requires a positive and a negative effect, each with BH-adjusted p below 0.05 in at least one pipeline. This is a sensitivity flag, not a formal test of the difference between pipelines. Pipeline runs reuse samples and are not independent replication. Interpret a taxon only when identifiers have been mapped to a comparable taxonomic level.
-
-The final decision guide lists affected samples and features. It flags loss or missing evidence before suggesting a choice be fixed. It uses a descriptive comparison against the noise reference, without a significance or equivalence claim. Half or more of all runs or choice runs with empty or failed results triggers a prominent warning.
-
-## Import nf-core/ampliseq 3.2.0 results
-
-The planner writes a Bash launcher and a table of commands for a local Nextflow installation. Provide a [samplesheet](https://nf-co.re/ampliseq/3.2.0/docs/usage) with unique sample names and absolute FASTQ paths. Use one sheet for full libraries, or pass the full sheet followed by two separately prepared complementary half sheets. To make halves automatically, pass one sheet and `--split-reads`. Biowzrd reads the local files twice and writes two complementary, seeded, balanced gzip FASTQ subsets and sheets inside the new plan folder. Mates stay together. Allow disk space for another compressed copy of the reads. Files use normalized FASTQ identifiers. Without halves no split estimate is reported. Use a fresh directory and keep sheets and reads in place.
-
-~~~tsv
-id	step	tool	setting	reason
-a	filtering	DADA2	max_ee=1	Lower error limit
-b	filtering	DADA2	max_ee=2	Higher error limit
-~~~
-
-For reads that already have primers removed, run
-
-~~~sh
-biowzrd design --choices nf-choices.tsv --ampliseq samplesheet.tsv --already-trimmed --profile docker --backgrounds 1 -o plan
-bash plan/run-ampliseq.sh
-biowzrd sensitivity --inputs plan -o reviewed
-~~~
-
-Otherwise replace `--already-trimmed` with `--primers FORWARD REVERSE` using your own primer sequences. Review commands and disk requirements before executing. The launcher uses separate work directories outside the plan. The generated commands accept DADA2 trimming settings `trunclenf`, `trunclenr`, `truncq`, filtering settings `max_ee`, `max_ee_r`, `min_len` and cutadapt primer settings `cutadapt_min_overlap` and `cutadapt_max_error_rate`. Multiple space-separated assignments can define a single level. The planner adds `--skip_taxonomy`. Additional [ampliseq settings](https://nf-co.re/ampliseq/3.2.0/parameters) include the following.
-
-| Step | Tool | Settings |
-| --- | --- | --- |
-| denoising | DADA2 | `sample_inference=independent`, `pooled` or `pseudo` |
-| read_use | DADA2 | `mergepairs_strategy=merge`, `concatenate` or `consensus` for paired reads |
-| clustering | VSEARCH | `vsearch_cluster=false` or `vsearch_cluster=true vsearch_cluster_id=0.97` |
-
-Clustered runs require `vsearch_cluster/ASV_post_clustering_filtered.table.tsv` and the matching `.fna` file. Missing cluster outputs fail that run. Unclustered runs use the DADA2 files. The importer matches identifiers from [dada2/ASV_table.tsv and ASV_seqs.fasta](https://nf-co.re/ampliseq/3.2.0/docs/output) by sequence for each results/R… directory. It does not infer taxa, lost reads or intermediate counts from the final ASV matrix. Generated commands require Nextflow, a working execution profile and the upstream dependencies. Testing covered generated commands and representative output files, not a live Nextflow deployment.
-
-## Read a count matrix in R
-
-Add `--export-run R000001` to the sensitivity command, using any valid run ID. The selected final counts are written to `matrix.biom` (BIOM 1.0 JSON) and `matrix.tsv`. Lost and Unassigned are excluded.
-
-~~~r
-x <- as.matrix(read.delim("review/matrix.tsv", row.names = 1, check.names = FALSE))
-otu <- phyloseq::otu_table(x, taxa_are_rows = TRUE)
-b <- biomformat::read_biom("review/matrix.biom")
-~~~
-
-## Design a larger experiment
-
-~~~sh
-biowzrd design --assay bulk -o guide
-biowzrd design --assay bulk --choices choices.tsv --dataset StudyA -o plan
-biowzrd sensitivity --assay bulk --inputs completed -o comparison
-~~~
-
-Choose `amplicon`, `shotgun`, `bulk`, `singlecell` or `post`. Each guide lists candidate steps, tools, settings, checks and compatibility considerations in `steps.tsv`. These are design aids. Only the amplicon pilot above runs FASTQ directly in this command. The workflow catalog includes [ampliseq](https://nf-co.re/ampliseq/3.2.0) and [taxprofiler](https://nf-co.re/taxprofiler/2.0.1). The planner does not launch workflows or infer which external versions and settings work together.
-
-Use one row per choice. Pick step names from the guide. Here is a minimal comma-delimited example, also accepted by the table reader.
-
-~~~csv
-id,step,tool,setting,reason
-u,trimming,none,off,Untrimmed control
-q1,trimming,fastp,Q15,Lower threshold
-q2,trimming,fastp,Q20,Higher threshold
-~~~
-
-Optionally add `excludes` containing space-separated incompatible IDs. Combine inseparable operations into one step. Each background draws a compatible choice per step, then changes one step at a time. Review `skipped.tsv` when present. Execute the planned rows on the same inputs with your workflow. For controls, rerun the same configuration twice and process complementary random halves split within each sample, keeping mates together. Record failures. Copy the plan's `design.tsv` into a fresh input directory with the following tables.
-
-| File | Columns and meaning |
-| --- | --- |
-| design.tsv | Required unique `run`, then `dataset background step tool setting`. Optional `role` defaults to choice. Controls use repeat1, repeat2, half1 and half2. Optional `configuration` is a JSON object keyed by step. Only the selected step can change in a sweep. |
-| counts.tsv | Required sparse `run sample feature count`. Optional `stage` is immediate or final, default final. Include a zero row for an empty sample. Missing features within a reported sample count as zero. |
-| feature_map.tsv | `run feature shared` for original IDs. Multiple IDs may aggregate. If a map is supplied, omitted features become Unassigned. Otherwise IDs must already match. Reserve Lost and Unassigned for accounting. |
-| run_status.tsv | `run status reason`. Mark failures as failed. Missing final data also flags failure. Empty status is computed from the supplied counts. |
-| step_reads.tsv | `run sample step reads_in reads_out` in consistent units. |
-| blocks.tsv | `dataset sample block` for every sample if used. Block is the independent unit, e.g. donor. |
-| cells.tsv | `run sample cell kept` with 0 or 1. Supply pseudobulk counts per biological sample separately. |
-| truth.tsv | `dataset sample feature count` in the shared feature space. Enables total variation distance from a known profile. |
-
-Specify one `units` value in design.tsv throughout a comparison, choosing counts, fragments, UMIs or estimated_counts. Analyse estimated profiles separately. The MetaPhlAn helper uses one terminal rank and labels abundance times reads processed as estimated counts. Signed transforms, percentages and mixed measurement units are unsuitable as observed counts. The post-processing guide includes tasks outside this count model.
-
-## What the estimates mean
-
-For each dataset, step, background, stage and sample, each tool receives equal weight. Settings within each tool share its weight equally. **Within** is the mean over tools of the mean squared distance of settings from their tool mean. **Across** is the mean squared distance of tool means from their grand mean. Their sum is the exact finite-design variance. Counts and proportions sum these variances over the union of features. Depth and richness are scalar. A single tool cannot estimate across-tool differences. A single setting contributes no within-tool spread.
-
-The report averages samples inside blocks, then blocks equally, then eligible backgrounds equally. It shows the observed range across backgrounds. The 95% percentile interval resamples independent samples or blocks, keeping their matched runs together and holding backgrounds fixed. The default is 500 draws. Intervals require at least six independent units and the same block set across contributing backgrounds. Few donors give weak uncertainty estimates. An incomplete choice sweep or mismatched sample set is omitted. Zero-depth samples contribute to counts, richness and depth but cannot define proportions. Compare the number of contributing backgrounds and exclusions before comparing steps.
-
-Rerun variance is half the squared difference between two full reruns. Split-sample depth and count vectors are doubled before comparison. Relative abundances remain proportions. For these measures the squared distance between the rescaled halves is divided by four. This approximates full-depth sampling variance under independent sampling with equal halves and inverse-depth variance scaling. Unequal halves, depth-sensitive filtering, shared fitting and correlated reads can break this approximation. Richness uses the unscaled half-depth squared difference divided by two and is descriptive only. The default marker requires a complete split reference and then uses the larger of the rerun and split estimates. A rerun alone cannot estimate sampling noise. A deterministic repeat can yield zero. Missing controls stay blank. These references are descriptive, not hypothesis tests or estimates of bias. Low sensitivity can coexist with poor accuracy. Check known profiles separately.
-
-### When only a subset was analyzed
-
-Each FASTQ verdict describes the analyzed fragments per sample. The report also gives the available depth. For analyzed depth n and available depth N, Biowzrd projects the split variance for proportions by multiplying by n/N and for counts and depth by N/n, before averaging within blocks and backgrounds. The field `projected_split_noise` excludes rerun noise. It stays blank for richness and missing controls. The approximation assumes stable composition, independent sampling and linear yield. Filtering, pooling and minimum counts can violate those assumptions. The projected noise does not predict the full-data spread or change the observed verdict. Repeat with a larger `--reads-per-sample` cap and the same seed to check. Settings are drawn independently of the split and sampling depth.
-
-## Audit and replay
-
-`step_impact.tsv` and `effects.tsv` summarize rankings. `backgrounds.tsv`, `tool_sensitivity.tsv` and `feature_sensitivity.tsv` expose the contributions. Inspect `run_status.tsv`, `omitted.tsv`, `sample_metrics.tsv`, `step_reads.tsv`, `counts.tsv`, `feature_map.tsv`, `truth_comparison.tsv` and `cell_retention.tsv` when available. The HTML previews selected rows. The exported tables retain the available results. Large sparse panels still need memory proportional to the stored observations and generated summaries.
-
-Keep the original inputs and run folder. The lock records file hashes, options, seed, thread count, code and runtime identity, optional tool versions and product hashes. Supply `--container-digest sha256:…` with 64 hexadecimal digits and `--database-release` to record external provenance. These are user declarations. Verify checks the saved files. Replay checks the runtime and inputs, reruns the calculation and requires matching analytical tables. For imported matrices, replay repeats the analysis of the supplied outputs. Save the upstream workflow, image and reference independently.
+PROBE maintains `run_dada2.R`, `aldex_bridge.R` and `aldex.py` under `src/probe_sequencing/`. Change them there first. When updating the pinned release, copy the DADA2 script into `microbiomecounts/` and the two ALDEx3 adapters into `src/biowzrd/`. Install the tagged PROBE build and run `python -m pytest tests/test_probe_bridge.py` to check them. Both packages can run their own adapters independently.

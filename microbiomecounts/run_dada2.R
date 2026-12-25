@@ -4,9 +4,9 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
                       use = "auto", trunc = 0, reverse_trunc = 0, max_ee = 10,
                       pool = "independent", chimera = "consensus", seed = 100,
                       learn_bases = 1e8, order = "random", min_overlap = 12,
-                      mismatches = 0, bootstrap = 50, rank = "Genus") {
+                      mismatches = 0, bootstrap = 50, rank = "Genus", trace_reads = 0) {
   if (!grepl("^[[:alnum:]][[:alnum:]_.-]*$", biop)) stop("Invalid project identifier")
-  if (threads < 1 || max_ee <= 0 || bootstrap > 100) stop("Invalid DADA2 settings")
+  if (threads < 1 || any(!is.finite(max_ee) | max_ee <= 0) || bootstrap > 100) stop("Invalid DADA2 settings")
   sep <- if (grepl("\t", readLines(inputfile, n = 1L))) "\t" else ","
   tab <- read.csv(inputfile, sep = sep, colClasses = "character", check.names = FALSE,
                   na.strings = character(), fill = FALSE)
@@ -31,12 +31,14 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   set.seed(seed)
   filt <- file.path(folder, paste0(seq_along(ids), "_F.fastq.gz"))
   rev <- if (reverse) file.path(folder, paste0(seq_along(ids), "_R.fastq.gz")) else NULL
+  if (length(max_ee) > 1 && (!reverse || length(max_ee) != 2)) stop("Check max_ee against mate layout")
   lengths <- if (reverse) c(trunc, reverse_trunc) else trunc
   stats <- dada2::filterAndTrim(files, filt, rev = mates, filt.rev = rev, truncLen = lengths,
                                 maxEE = max_ee, truncQ = 2, maxN = 0, rm.phix = TRUE,
                                 multithread = threads, verbose = debug_mode)
   write.csv(data.frame(RunAccession = ids, stats), file.path(folder, "summary.csv"), row.names = FALSE)
-  if (nrow(stats) != length(ids) || any(stats[, "reads.out"] < 1)) stop("Sample lost during filtering")
+  if (nrow(stats) != length(ids)) stop("Missing sample in filter summary")
+  if (any(stats[, "reads.out"] < 1)) stop("Sample lost during filtering: ", paste(ids[stats[, "reads.out"] < 1], collapse = ", "))
   infer <- function(paths) {
     err <- dada2::learnErrors(paths, nbases = learn_bases, randomize = order == "random",
                               multithread = threads, verbose = debug_mode)
@@ -49,6 +51,19 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   }
   f <- infer(filt)
   samples <- f$fit
+  if (trace_reads == 1) {
+    if (reverse || chimera != "none") stop("Read tracing requires forward input before chimera removal")
+    assignments <- lapply(seq_along(ids), function(i) {
+      fit <- f$fit[[i]]
+      read_id <- as.character(ShortRead::id(ShortRead::readFastq(filt[i])))
+      target <- fit$map[f$derep[[i]]$map]
+      if (length(target) != length(read_id) || anyDuplicated(read_id)) stop("Invalid read map")
+      keep <- !is.na(target) & target > 0
+      data.frame(sample = ids[i], fragment = read_id[keep], target = fit$sequence[target[keep]])
+    })
+    write.table(do.call(rbind, assignments), file.path(outdir, "assignments.tsv"),
+                sep = "\t", row.names = FALSE, quote = FALSE)
+  }
   if (reverse) {
     r <- infer(rev)
     samples <- Map(function(a,b,c,d) dada2::mergePairs(a,b,c,d, minOverlap = min_overlap,
@@ -59,6 +74,25 @@ run_dada2 <- function(biop, inputfile, threads, outdir, debug_mode = FALSE,
   clean <- if (chimera == "none") counts else
     dada2::removeBimeraDenovo(counts, method = chimera, multithread = threads)
   if (!ncol(clean) || !identical(rownames(clean), ids)) stop("No retained variants or sample order changed")
+  if (trace_reads == 2) {
+    assignments <- lapply(seq_along(ids), function(i) {
+      id <- as.character(ShortRead::id(ShortRead::readFastq(filt[i])))
+      forward <- f$fit[[i]]$map[f$derep[[i]]$map]
+      if (reverse) {
+        backward <- r$fit[[i]]$map[r$derep[[i]]$map]
+        merged <- samples[[i]]
+        pos <- match(paste(forward, backward), paste(merged$forward, merged$reverse))
+        target <- merged$sequence[pos]
+      } else {
+        target <- f$fit[[i]]$sequence[ifelse(forward > 0, forward, NA_integer_)]
+      }
+      keep <- !is.na(target) & target %in% colnames(clean)
+      stopifnot(length(id) == length(target), !anyDuplicated(id), sum(keep) == sum(clean[i,]))
+      data.frame(sample = rep(ids[i], sum(keep)), fragment = id[keep], target = target[keep])
+    })
+    write.table(do.call(rbind, assignments), file.path(outdir, "assignments.tsv"),
+                sep = "\t", row.names = FALSE, quote = FALSE)
+  }
   write.table(data.frame(sample = ids, input = stats[,1], filtered = stats[,2],
               denoised = vapply(f$fit, function(v) sum(dada2::getUniques(v)), numeric(1)),
               combined = rowSums(counts), retained = rowSums(clean)),
@@ -96,7 +130,8 @@ if (sys.nframe() == 0L) {
     key <- sub("=.*", "", substring(arg,3))
     if (!key %in% names(formals(run_dada2))[-(1:6)]) stop("Unknown setting")
     value <- sub("^[^=]*=", "", arg)
-    values[[key]] <- if (key %in% c("use","pool","chimera","order","rank")) value else as.numeric(value)
+    values[[key]] <- if (key == "max_ee") as.numeric(strsplit(value, ":", fixed = TRUE)[[1]]) else
+      if (key %in% c("use","pool","chimera","order","rank")) value else as.numeric(value)
   }
   do.call(run_dada2, c(list(args[1], args[2], as.integer(args[3]), args[4], debug,
           if (length(args)==5) args[5] else Sys.getenv("RDP_DATABASE","rdp_19_toGenus_trainset.fa.gz")),values))

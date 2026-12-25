@@ -52,7 +52,7 @@ def definition(name, parser):
         }:
             item["format"] = "path"
         if kind == "integer":
-            item["minimum"] = 1
+            item["minimum"] = 0 if action.dest == "matched_runs" else 1
         if action.choices:
             item["enum"] = list(action.choices)
         if action.nargs in ("*", "+"):
@@ -119,7 +119,7 @@ def validate(value, spec, key):
     }[kind]
     if not ok or ("enum" in spec and value not in spec["enum"]):
         raise UsageError(f"Invalid {key}. Expected {kind} within the documented choices.")
-    if kind == "integer" and value < 1:
+    if kind == "integer" and value < spec["minimum"]:
         raise UsageError(f"{key} must be positive")
     if kind == "number" and (abs(value) > sys.float_info.max or not math.isfinite(value)):
         raise UsageError(f"{key} must be finite")

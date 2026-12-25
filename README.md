@@ -1,32 +1,48 @@
-# biowzrd
+![Biowzrd · Public sequencing data](docs/biowzrd.svg)
 
-**Which step changed my counts?** Compare preprocessing methods on the same samples. See where reads disappeared, which features moved and whether a two-group ALDEx3 conclusion survived the choices you tested.
+# Biowzrd
 
-[Download the app](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc2) · [Single-file Python app](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc2/biowzrd.pyz) · [Example reports](https://github.com/maxwellkonnaris/biowzrd/releases/download/v0.11.0rc2/examples.zip) · [Changes](CHANGELOG.md)
+**Find a public study, check every file and explore the samples.** Start from a study accession, a file link or data already on your computer. Inspect sample metadata, read quality and between-study differences before choosing an analysis.
 
-**0.11.0rc2** · Python 3.10+ · GPL-3.0-only
+[Download source](https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/main.zip) · [Supported archives](docs/public-studies.md) · [Quality reports](docs/quality.md) · [Pipeline recipes](docs/pipelines.md) · [For AI clients](docs/automation.md)
 
-## Which processing step changed my counts?
+## Start locally
 
-Open **Which step changed my counts?**, select **Demo**, then **Run tool**. Switch between relative abundance, depth, richness and raw counts. Select a step to see how much changed between tools, how much changed with settings, and how that compares with repeated runs and split samples.
-
-~~~sh
-biowzrd sensitivity --demo -o step-review
-biowzrd verify step-review
-~~~
-
-Open **step-review/report.html**. Biowzrd automatically compares method averages, individual settings and matched samples. Select a step to inspect paired changes, a sample heatmap and downloadable tables. Use an amplicon FASTQ folder (up to 5,000 seeded fragments per sample by default) or import sparse results from larger studies. The [experiment guide](docs/sensitivity.md) explains the five assay catalogs, optional local tools, controls, limits and replay.
-
-## Benchmark preprocessing
-
-Open **More tools → Benchmark preprocessing → Synthetic example → Run tool**. Try **Count matrices** to compare up to 64 processing methods on the same samples. Choose **FASTQ folder** to measure how trimming and filtering change read properties. Native builds include NumPy. The Python version needs the analysis extra for benchmarking.
+This is the **0.11.0rc3.dev9** development build. Use Python 3.10 or later in a fresh environment. From the extracted source folder, run
 
 ~~~sh
-biowzrd benchmark --demo -o benchmark-example
-biowzrd benchmark --matrices original.tsv filtered.tsv --labels Original Filtered -o benchmark
+python -m pip install .
+biowzrd workbench
 ~~~
 
-Open **benchmark/report.html**. Inspect total yield, detection changes, composition, feature variability and paired tests. Supply a block table for repeated donors. See [benchmarking methods and examples](docs/benchmark.md).
+The browser opens on **Download and check**. Try **Preview GEO study** to see a file list before transfer. For a fully offline example, choose **Check a folder → Open quality demo**, or run
+
+~~~sh
+biowzrd quality --demo -o audit
+biowzrd verify audit
+~~~
+
+Open **audit/report.html**. Inspect the flagged libraries and the evidence behind each flag. Reports work offline. Use a new output directory for each run.
+
+| Your question | Start here |
+| --- | --- |
+| Which studies and files are available? | [Search public archives](docs/public-studies.md) |
+| Which samples need closer inspection? | [Review quality and coverage](docs/quality.md) |
+| Do my study cohorts look comparable? | [Compare studies](docs/explore.md) |
+| Can I rerun this analysis? | [Save and replay a pipeline](docs/pipelines.md) |
+| Would a different preprocessing choice change my finding? | [Open PROBE](https://github.com/maxwellkonnaris/PROBE) |
+
+## Connect PROBE
+
+[PROBE](https://github.com/maxwellkonnaris/PROBE) owns preprocessing sensitivity, matched benchmarks and experiment design. It also accepts existing run tables and count matrices independently. Biowzrd supports stable `probe-sequencing` versions from 0.1.0 up to, but excluding, 0.2.0. Install the tested release in the same Python environment and restart the workbench to enable the PROBE tools.
+
+~~~sh
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip
+probe demo -o tour
+biowzrd benchmark --matrices original.tsv filtered.tsv -o comparison
+~~~
+
+Use your own feature-by-sample matrices for the last command. The existing `biowzrd sensitivity`, `biowzrd design` and `biowzrd benchmark` commands use PROBE's implementation and argument definitions. Biowzrd works on its own for study acquisition, QC, comparisons and routine analysis. Keep the original build for replaying pre-split sensitivity reports.
 
 ## Compare studies
 
@@ -45,7 +61,7 @@ The report distinguishes file integrity, read quality, DNA mixture estimates, fi
 [Supported archives and file links](docs/public-studies.md) · [How to interpret quality flags](docs/quality.md)
 
 ~~~sh
-python biowzrd.pyz get GSE52778 --execute -o airway
+biowzrd get GSE52778 --execute -o airway
 ~~~
 
 The study files are in **airway/data/**. Open **airway/quality/report.html**. Omit **--execute** to preview only.
@@ -57,13 +73,15 @@ Have your own files? Import GDC STAR counts, Salmon, kallisto or RSEM tables. Re
 Choose from [27 runnable recipes](docs/pipelines.md) or compose typed local steps. Differential abundance uses **ALDEx3 exclusively** with an active R environment. Descriptive workflows run without R. The workflow library separately tracks stable releases of 32 external nf-core projects. It can check for updates weekly without changing saved analyses.
 
 ~~~sh
-python biowzrd.pyz pipeline -o first-run
-python biowzrd.pyz replay first-run -o replay
+biowzrd pipeline -o first-run
+biowzrd replay first-run -o replay
 ~~~
 
 Open **first-run/report.html**. Expect three stages and 38 files compared during replay. [Read the study design, scale sensitivity and verification guide](docs/pipelines.md).
 
-## Run the complete workbench
+## Older standalone downloads (0.11.0rc2)
+
+These builds predate the split. Use the source installation above for the redesigned workbench and PROBE integration.
 
 Download an [unsigned build](https://github.com/maxwellkonnaris/biowzrd/releases/tag/v0.11.0rc2) for your system. Extract the ZIP and open **native/biowzrd** or **native/biowzrd.exe** in a writable folder. Select **Demo → Run tool → Open report**. The app creates **biowzrd-workspace** beside the executable. Choose **More tools** for downloads, QC and other analyses. If no native build is listed for your system, use the Python app below.
 
@@ -106,10 +124,10 @@ biowzrd demo
 biowzrd doctor
 ~~~
 
-For the development branch, you can also install directly from GitHub without an account or Git LFS.
+For the development build, you can also install directly from GitHub without an account or Git LFS.
 
 ~~~sh
-python -m pip install "https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/feature/biowzrd-suite.zip"
+python -m pip install "https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/main.zip"
 ~~~
 
 From a source checkout use **python -m pip install .**. The package excludes the large historical data snapshot, cluster launchers and personal shell configuration. Use **python -m biowzrd** if the console command is outside your PATH. To run any example without installing, substitute **python biowzrd.pyz** for **biowzrd**.

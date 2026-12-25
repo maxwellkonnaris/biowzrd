@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* Open the workbench on public study downloads, quality checks and study comparisons.
+* Move preprocessing design, sensitivity and benchmarking to [PROBE 0.1.0](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.0). Biowzrd exposes those commands when a compatible stable 0.1.x release is installed. Use the original build to replay pre-split reports.
+* Check the shared DADA2 and ALDEx3 adapters against the pinned PROBE release in CI.
+
 ## 0.11.0rc2 · 2026-12-23
 
 * Fix the FASTQ report initialization error and cover it in headless Chrome. Regenerate older HTML reports with this version.

@@ -32,6 +32,36 @@ from . import (
     workflow,
 )
 
+PROBE_COMMANDS = ("sensitivity", "benchmark", "design")
+PROBE_MIN = (0, 1, 0)
+PROBE_TAG = "v" + ".".join(map(str, PROBE_MIN))
+PROBE_INSTALL = (
+    f"These commands require probe-sequencing >= {PROBE_TAG[1:]} and < 0.2.0 (stable releases). "
+    "Install the tested version in this Python environment with "
+    f"python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/{PROBE_TAG}.zip"
+)
+
+
+def probe_version():
+    try:
+        from probe_sequencing import __version__ as version
+    except ImportError:
+        return "missing or unversioned"
+    return str(version)
+
+
+def probe_available():
+    import re
+
+    version = probe_version()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        return False
+    return PROBE_MIN <= tuple(map(int, version.split("."))) < (0, 2, 0)
+
+
+def probe_error():
+    return f"Found PROBE {probe_version()}. {PROBE_INSTALL}"
+
 
 def positive(value):
     n = int(value)
@@ -44,7 +74,7 @@ def parser():
     p = automation.Parser(
         prog="biowzrd",
         description="Discover studies, check sequencing files and analyze count matrices.",
-        epilog="Try biowzrd demo, export the browser app with biowzrd studio -o app.html, or use biowzrd schema for automation.",
+        epilog="Start with biowzrd workbench or biowzrd quality --demo -o audit. Install PROBE alongside Biowzrd for sensitivity, design and benchmark.",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument(
@@ -94,55 +124,9 @@ def parser():
     )
     c.add_argument("--plan-id", help="Require the same file list as a previous preview")
     out(c)
-    c=cmd("design","Review an assay guide or build a matched design from a choices table.","--assay bulk -o study-plan")
-    c.add_argument("--assay",choices=["amplicon","shotgun","bulk","singlecell","post"],default="amplicon")
-    c.add_argument("--choices",type=Path,help="Optional table with id, step, tool, setting, reason and optional excludes")
-    c.add_argument("--dataset",default="Study")
-    c.add_argument("--ampliseq",nargs="+",type=Path,help="nf-core samplesheet, optionally followed by two matching half sheets")
-    c.add_argument("--split-reads",action="store_true",help="Write balanced complementary FASTQ halves for one local ampliseq sheet")
-    c.add_argument("--primers",nargs="+",help="Forward and reverse primers for ampliseq")
-    c.add_argument("--already-trimmed",action="store_true",help="Confirm input to ampliseq has primers removed")
-    c.add_argument("--profile",choices=["docker","singularity","apptainer","conda"],default="docker")
-    c.add_argument("--backgrounds",type=positive,default=10)
-    c.add_argument("--seed",type=positive,default=42)
-    out(c)
-    c=cmd("sensitivity", "Separate variation across tools from variation within tools. Supply an amplicon FASTQ folder, sparse run tables, or the synthetic pilot.", "--demo -o step-review")
-    c.add_argument("--inputs",type=Path,help="Folder of paired or single amplicon reads, or design.tsv and counts.tsv")
-    c.add_argument("--demo",action="store_true",help="Generate two synthetic communities with known sample profiles")
-    c.add_argument("--assay",choices=["amplicon","shotgun","bulk","singlecell","post"],default="amplicon")
-    c.add_argument("--backgrounds",type=positive,default=10,help="Frozen configurations for raw data")
-    c.add_argument("--steps",nargs="+",help="Optional subset, one per line. trimming, filtering, read_use, minimum_count or denoising with external tools")
-    c.add_argument("--reads-per-sample",type=positive,default=5000,help="Seeded sample of up to this many fragments per FASTQ library. Put custom choices.tsv in the input folder.")
-    c.add_argument("--max-mismatch-rate",type=float,default=0.1,help="Fraction of discordant bases allowed in a paired overlap (0 to 0.2)")
-    c.add_argument("--export-run",help="Write the named run's final matrix as BIOM and R-ready TSV")
-    c.add_argument("--case",help="Case group in groups.tsv for ALDEx3 across pipelines")
-    c.add_argument("--control",help="Reference group in groups.tsv")
-    c.add_argument("--da-draws",type=positive,default=128,help="Monte Carlo draws per ALDEx3 fit")
-    c.add_argument("--gamma",type=float,default=0.5,help="ALDEx3 scale uncertainty")
-    c.add_argument("--vsearch",action="store_true",help="Include installed VSEARCH UNOISE and OTU clustering")
-    c.add_argument("--dada2",action="store_true",help="Include installed DADA2 via Rscript")
-    c.add_argument("--seed",type=positive,default=42)
-    c.add_argument("--draws",type=positive,default=500,help="Biological bootstrap resamples")
-    c.add_argument("--container-digest",help="Optional user-supplied sha256 image digest")
-    c.add_argument("--database-release",help="Optional user-supplied reference release")
-    threads(c)
-    out(c)
-    c = cmd(
-        "benchmark",
-        "Compare preprocessing choices on the same samples. Use count matrices, a FASTQ folder or the built-in example.",
-        "--matrices original.tsv filtered.tsv -o sensitivity",
-    )
-    c.add_argument("--matrices", type=Path, nargs="+", help="One count matrix per method, feature rows and sample columns. Add one path per line.")
-    c.add_argument("--labels", nargs="+", help="Optional method names in matrix order, one per line")
-    c.add_argument("--design", type=Path, help="Optional table with method and one column per processing choice")
-    c.add_argument("--blocks", type=Path, help="Optional sample and block columns. Average differences within donor or block before testing.")
-    c.add_argument("--shared", action="store_true", help="Use only shared IDs and report all exclusions")
-    c.add_argument("--directory", type=Path, help="Folder of single-end or paired FASTQs")
-    c.add_argument("--feature", choices=["gc","length","quality"], help="Group reads by GC percentage, length or mean Phred")
-    c.add_argument("--trim", type=positive, help="Trim trailing bases below this Phred score (default 20)")
-    c.add_argument("--min-mean", type=positive, help="Minimum mean read quality for filtering (default 25)")
-    c.add_argument("--demo", action="store_true", help="Compare four choices on synthetic reads")
-    out(c)
+    if probe_available():
+        from probe_sequencing.cli import register
+        register(cmd)
     c = cmd(
         "compare",
         "Compare verified study folders or quality reports. Each sample retains its study label.",
@@ -646,18 +630,9 @@ def dispatch(a):
         "methylation": assays.methylation,
         "fastqc": assays.fastqc,
     }
-    if cmd == "design":
-        from .design import plan
-        handlers[cmd] = plan
-    if cmd == "sensitivity":
-        from .sensitivity import sensitivity
-        handlers[cmd] = sensitivity
-    if cmd == "benchmark":
-        try:
-            from .benchmark import benchmark
-        except ImportError as exc:
-            raise ImportError("Benchmarking needs NumPy. Use the native app or install biowzrd[analysis].") from exc
-        handlers[cmd] = benchmark
+    if cmd in PROBE_COMMANDS:
+        from probe_sequencing.cli import dispatch as probe_dispatch
+        return probe_dispatch(a)
     if cmd in handlers:
         return handlers[cmd](**{k: v for k, v in vars(a).items() if k not in ("command", "json")})
     if cmd in ("catalog", "pipeline", "replay"):
@@ -856,6 +831,10 @@ def main(argv=None):
             spec = automation.catalog(root) if "--version" not in argv else {"version": __version__}
             print(json.dumps(envelope("schema", 0, spec)))
             return 0
+        requested = argv[1:] if argv[:1] == ["--json"] else argv
+        if requested and requested[0] in PROBE_COMMANDS and not probe_available():
+            command = requested[0]
+            raise automation.UsageError(probe_error())
         args = root.parse_args(argv)
         command = args.command
         if command == "request":

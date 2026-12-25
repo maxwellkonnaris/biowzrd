@@ -100,6 +100,17 @@ jobs:
           python -m pip install "${wheel[0]}[test,mcp,analysis]"
           python -m pytest -q -o pythonpath=.
 
+      - name: Check the pinned PROBE release and shared adapters
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        shell: bash
+        run: |
+          python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip
+          python -c 'from biowzrd import cli; assert cli.probe_version() == cli.PROBE_TAG[1:]'
+          python -m pytest -q -o pythonpath=. tests/test_probe_bridge.py
+          biowzrd sensitivity --demo -o probe-example
+          biowzrd verify probe-example
+          biowzrd replay probe-example -o probe-replay
+
   standalone:
     needs: build
     strategy:
