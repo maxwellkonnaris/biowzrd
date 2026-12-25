@@ -2,29 +2,9 @@
 
 ## Unreleased
 
-* Connect the preprocessing commands to the renamed `probe-sequencing` package.
-
-* Biowzrd opens on public study acquisition, file checks and study comparison. PROBE owns preprocessing design, sensitivity and benchmarking. Install both in one environment to retain the three CLI commands. Historical reports require their original code version for locked replay.
-
-* Plan median-based 16S cuts, separate no-cut stress runs, report complete workflows after failures, compare genus assignments, and restore split checks, setting omissions, change sizes and fragment tracing. Compare UNOISE minima 8 and 4 with explicit best-hit recruitment.
-
-* Compare complete, predeclared amplicon workflows. Separate between-workflow variation from each workflow’s settings. Preserve native counts and label stress runs separately.
-
-* Draw a balanced random estimation grid before adding one-step comparison runs. Report sensitivity ranges without claiming full-grid coverage.
-* Limit finding shares to features significant in an estimation pipeline. Require at least 10 reads in the same group in a single alternative estimation pipeline for a group-zero flag.
-
-* Match headline evidence to the selected outcome. Show a four-column summary, a focused taxon search and one expandable Details section. Preserve complete feature profiles in TSV files.
-* Follow detected features across full pipelines. Keep nondetections in finding shares, flag group-wide zeros and explain traced read assignments.
-* Balance sampled grids, estimate chance allocation and include pipeline reweighting in partial-grid intervals. Show matched magnitudes and named pair interactions.
-
-* Compare full or seeded subsets of joint processing grids, including imported counts and local reference panels.
-* Partition final outcomes into method, parameter and combination shares with split controls, biological bootstrap intervals and leave-one-option-out checks.
-* Trace detection losses, group gaps, shifts from known truth and ALDEx3 changes to processing choices in an offline report.
-
-* Compare spread with each background’s own noise and display the number assessed, missing comparisons and low-depth flags.
-* Match variable-length imported DNA by dataset unless a feature map is supplied. Withhold feature rankings without a usable shared window.
-* Open the demo on Synthetic 2, move matching details into the input section and show a neutral status when no runs have problems.
-* Add a public Atacama 16S notebook comparing independent and pooled local DADA2 inference with ALDEx3.
+* Open the workbench on public study downloads, quality checks and study comparisons.
+* Move preprocessing design, sensitivity and benchmarking to [PROBE 0.1.0](https://github.com/maxwellkonnaris/PROBE/releases/tag/v0.1.0). Biowzrd exposes those commands when a compatible stable 0.1.x release is installed. Use the original build to replay pre-split reports.
+* Check the shared DADA2 and ALDEx3 adapters against the pinned PROBE release in CI.
 
 ## 0.11.0rc2 · 2026-12-23
 

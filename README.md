@@ -4,11 +4,11 @@
 
 **Find a public study, check every file and explore the samples.** Start from a study accession, a file link or data already on your computer. Inspect sample metadata, read quality and between-study differences before choosing an analysis.
 
-[Download this branch](https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/feature/biowzrd-suite.zip) · [Supported archives](docs/public-studies.md) · [Quality reports](docs/quality.md) · [Pipeline recipes](docs/pipelines.md) · [For AI clients](docs/automation.md)
+[Download source](https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/main.zip) · [Supported archives](docs/public-studies.md) · [Quality reports](docs/quality.md) · [Pipeline recipes](docs/pipelines.md) · [For AI clients](docs/automation.md)
 
 ## Start locally
 
-This is the **0.11.0rc3.dev8** development branch. Use Python 3.10 or later in a fresh environment. From the extracted source folder, run
+This is the **0.11.0rc3.dev9** development build. Use Python 3.10 or later in a fresh environment. From the extracted source folder, run
 
 ~~~sh
 python -m pip install .
@@ -34,10 +34,10 @@ Open **audit/report.html**. Inspect the flagged libraries and the evidence behin
 
 ## Connect PROBE
 
-[PROBE](https://github.com/maxwellkonnaris/PROBE) owns preprocessing sensitivity, matched benchmarks and experiment design. It also accepts existing run tables and count matrices independently. Install the `probe-sequencing` distribution in the same Python environment and restart the workbench to enable the PROBE tools.
+[PROBE](https://github.com/maxwellkonnaris/PROBE) owns preprocessing sensitivity, matched benchmarks and experiment design. It also accepts existing run tables and count matrices independently. Biowzrd supports stable `probe-sequencing` versions from 0.1.0 up to, but excluding, 0.2.0. Install the tested release in the same Python environment and restart the workbench to enable the PROBE tools.
 
 ~~~sh
-python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip
+python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/v0.1.0.zip
 probe demo -o tour
 biowzrd benchmark --matrices original.tsv filtered.tsv -o comparison
 ~~~
@@ -124,10 +124,10 @@ biowzrd demo
 biowzrd doctor
 ~~~
 
-For the development branch, you can also install directly from GitHub without an account or Git LFS.
+For the development build, you can also install directly from GitHub without an account or Git LFS.
 
 ~~~sh
-python -m pip install "https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/feature/biowzrd-suite.zip"
+python -m pip install "https://github.com/maxwellkonnaris/biowzrd/archive/refs/heads/main.zip"
 ~~~
 
 From a source checkout use **python -m pip install .**. The package excludes the large historical data snapshot, cluster launchers and personal shell configuration. Use **python -m biowzrd** if the console command is outside your PATH. To run any example without installing, substitute **python biowzrd.pyz** for **biowzrd**.

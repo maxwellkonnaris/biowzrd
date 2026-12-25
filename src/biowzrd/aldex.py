@@ -17,12 +17,12 @@ def call(args, folder=None):
     exe = shutil.which("Rscript")
     if not exe:
         raise ImportError(
-            "ALDEx3 requires Rscript on PATH. Activate your R environment and run biowzrd doctor."
+            "ALDEx3 requires Rscript on PATH. Activate your R environment and check Rscript."
         )
     env = os.environ.copy()
     if getattr(sys, "frozen", False):
         env["LD_LIBRARY_PATH"] = env.get("LD_LIBRARY_PATH_ORIG", "")
-    with as_file(files("biowzrd").joinpath("aldex_bridge.R")) as bridge:
+    with as_file(files(__package__).joinpath("aldex_bridge.R")) as bridge:
         proc = subprocess.run(
             [exe, "--vanilla", str(bridge.resolve()), *args],
             cwd=folder,

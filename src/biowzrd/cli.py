@@ -33,12 +33,34 @@ from . import (
 )
 
 PROBE_COMMANDS = ("sensitivity", "benchmark", "design")
-PROBE_INSTALL = "This command belongs to PROBE. Install it in the same Python environment with python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/heads/main.zip"
+PROBE_MIN = (0, 1, 0)
+PROBE_TAG = "v" + ".".join(map(str, PROBE_MIN))
+PROBE_INSTALL = (
+    f"These commands require probe-sequencing >= {PROBE_TAG[1:]} and < 0.2.0 (stable releases). "
+    "Install the tested version in this Python environment with "
+    f"python -m pip install https://github.com/maxwellkonnaris/PROBE/archive/refs/tags/{PROBE_TAG}.zip"
+)
+
+
+def probe_version():
+    try:
+        from probe_sequencing import __version__ as version
+    except ImportError:
+        return "missing or unversioned"
+    return str(version)
 
 
 def probe_available():
-    from importlib.util import find_spec
-    return find_spec("probe_sequencing") is not None
+    import re
+
+    version = probe_version()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        return False
+    return PROBE_MIN <= tuple(map(int, version.split("."))) < (0, 2, 0)
+
+
+def probe_error():
+    return f"Found PROBE {probe_version()}. {PROBE_INSTALL}"
 
 
 def positive(value):
@@ -812,7 +834,7 @@ def main(argv=None):
         requested = argv[1:] if argv[:1] == ["--json"] else argv
         if requested and requested[0] in PROBE_COMMANDS and not probe_available():
             command = requested[0]
-            raise automation.UsageError(PROBE_INSTALL)
+            raise automation.UsageError(probe_error())
         args = root.parse_args(argv)
         command = args.command
         if command == "request":
